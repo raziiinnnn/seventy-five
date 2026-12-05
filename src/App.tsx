@@ -96,6 +96,8 @@ export default function App() {
               <DataBackupView
                 todayDate={TODAY}
                 onOpenSyncModal={() => setSyncModalOpen(true)}
+                onOpenQuickEdit={() => setCalibOpen(true)}
+                onOpenSchedule={() => setActiveTab("schedule")}
                 onSwitchToSettings={() => setActiveTab("settings")}
               />
             )}
