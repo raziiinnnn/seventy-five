@@ -1,6 +1,6 @@
 /**
- * SimulatorView — Interactive Leave & Weekly Habit Simulator
- * matching docs/ui-reference/simulator.png.
+ * SimulatorView (Planner) — Upcoming-day leave simulator & Recovery plan
+ * matching docs/ui-reference/simulator.png and docs/ui-reference/DESIGN.md.
  */
 
 import { useState, useMemo } from "react";
@@ -13,11 +13,8 @@ import {
   X,
 } from "lucide-react";
 import {
-  isSafe,
-  skipBuffer,
   recoveryNeeded,
   simulateLeave,
-  whatIfWeekly,
 } from "@/engine/attendance";
 import type { Weekday } from "@/engine/types2";
 import {
@@ -29,13 +26,17 @@ import {
   useEffectiveSubjects,
   useTimetable,
   useCalendarOverrides,
+  useDailyLogs,
 } from "@/hooks/useAttendanceStore";
 import {
   formatPctTruncated,
   formatSubjectDisplayName,
-  WEEKDAY_SHORT_LABELS,
 } from "@/utils/attendanceFormat";
 import { HeaderOverflowMenu } from "@/components/HeaderOverflowMenu";
+import {
+  RecoveryPlanPanel,
+  type TargetPreset,
+} from "@/components/RecoveryPlanPanel";
 
 interface SimulatorViewProps {
   todayDate: string;
@@ -57,7 +58,6 @@ const FULL_MONTH_NAMES = [
 ] as const;
 
 const CAL_HEADER_DAYS = ["M", "T", "W", "T", "F", "S", "S"] as const;
-const WEEKDAY_KEYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat"];
 
 const WEEKDAY_OFFSET_FROM_MONDAY: Record<Weekday | "sun", number> = {
   mon: 0,
@@ -100,16 +100,18 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
   const subjects = useEffectiveSubjects();
   const timetable = useTimetable();
   const overrides = useCalendarOverrides();
+  const dailyLogs = useDailyLogs();
 
-  const [subTab, setSubTab] = useState<"days" | "weekly">("days");
+  const [subTab, setSubTab] = useState<"days" | "recovery">("days");
   const [viewMonth, setViewMonth] = useState<string>(() => todayDate.slice(0, 7));
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [customHours, setCustomHours] = useState<Record<string, number>>({});
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [showAllImpact, setShowAllImpact] = useState(false);
 
-  const [habitWeekdays, setHabitWeekdays] = useState<Weekday[]>([]);
-  const [habitCustomHours, setHabitCustomHours] = useState<Record<string, number>>({});
+  // Recovery plan controls state
+  const [targetPercent, setTargetPercent] = useState<TargetPreset>(75);
+  const [targetDate, setTargetDate] = useState<string | null>(null);
 
   // Subject lookup maps
   const { subjectById, subjectByCode } = useMemo(() => {
@@ -121,6 +123,10 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
     }
     return { subjectById: byId, subjectByCode: byCode };
   }, [subjects]);
+
+  const loggedDatesSet = useMemo(() => {
+    return new Set((dailyLogs ?? []).map((l) => l.date));
+  }, [dailyLogs]);
 
   // Helper: compute scheduled hours for any working day dateStr
   const getDayScheduleSummary = useMemo(() => {
@@ -146,7 +152,9 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
 
   // Build Monday-first month grid for viewMonth
   const calendarGrid = useMemo(() => {
-    if (!timetable || !overrides) return { leadingBlanks: 0, cells: [] as CalendarCell[] };
+    if (!timetable || !overrides) {
+      return { leadingBlanks: 0, cells: [] as CalendarCell[] };
+    }
 
     const firstDate = `${viewMonth}-01`;
     const leadingBlanks = WEEKDAY_OFFSET_FROM_MONDAY[getWeekdayKey(firstDate)];
@@ -183,7 +191,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
     return { leadingBlanks, cells };
   }, [viewMonth, todayDate, timetable, overrides, getDayScheduleSummary]);
 
-  // Sum missed hours for all selectedDates + customHours (across any month!)
+  // Sum missed hours for all selectedDates + customHours
   const { combinedMissedHours, selectedCalendarHours } = useMemo(() => {
     const map: Record<string, number> = {};
     let calHours = 0;
@@ -210,35 +218,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
     return simulateLeave(subjects, combinedMissedHours);
   }, [subjects, combinedMissedHours]);
 
-  // Weekly habit calculations
-  const weeklyMissedHours = useMemo(() => {
-    const map: Record<string, number> = {};
-    if (timetable) {
-      for (const wd of habitWeekdays) {
-        const periods = timetable[wd] ?? [];
-        for (const p of periods) {
-          const resolvedId = subjectById.has(p.subjectId)
-            ? p.subjectId
-            : subjectByCode.get(p.subjectId.toUpperCase())?.id;
-          if (!resolvedId) continue;
-          map[resolvedId] = (map[resolvedId] ?? 0) + p.hours;
-        }
-      }
-    }
-    for (const [sid, hrs] of Object.entries(habitCustomHours)) {
-      if (hrs > 0) {
-        map[sid] = (map[sid] ?? 0) + hrs;
-      }
-    }
-    return map;
-  }, [timetable, habitWeekdays, habitCustomHours, subjectById, subjectByCode]);
-
-  const weeklyResult = useMemo(() => {
-    if (!subjects) return null;
-    return whatIfWeekly(subjects, weeklyMissedHours);
-  }, [subjects, weeklyMissedHours]);
-
-  if (!subjects || !timetable || !overrides || !leaveSimResult || !weeklyResult) {
+  if (!subjects || !timetable || !overrides || !leaveSimResult) {
     return (
       <div className="space-y-4 pt-1">
         <div
@@ -271,27 +251,14 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
     }));
   }
 
-  function clearAllSimulations() {
+  function clearCurrentMode() {
     if (subTab === "days") {
       setSelectedDates([]);
       setCustomHours({});
     } else {
-      setHabitWeekdays([]);
-      setHabitCustomHours({});
+      setTargetPercent(75);
+      setTargetDate(null);
     }
-  }
-
-  function toggleHabitWeekday(wd: Weekday) {
-    setHabitWeekdays((prev) =>
-      prev.includes(wd) ? prev.filter((d) => d !== wd) : [...prev, wd]
-    );
-  }
-
-  function stepHabitHour(subjectId: string, delta: number) {
-    setHabitCustomHours((prev) => ({
-      ...prev,
-      [subjectId]: Math.max(0, (prev[subjectId] ?? 0) + delta),
-    }));
   }
 
   const overallBeforeAtt = subjects.reduce((s, x) => s + x.attended, 0);
@@ -301,7 +268,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
   const customTotalHours = Object.values(customHours).reduce((s, h) => s + h, 0);
   const totalSimulatedMissed = selectedCalendarHours + customTotalHours;
 
-  // Sort projected impact: at-risk first, then lowest buffer, then lowest percentage
+  // Sort projected impact: at-risk first, then lowest buffer
   const sortedImpact = subjects
     .map((s) => {
       const after = leaveSimResult.subjects.find((r) => r.subjectId === s.id)!;
@@ -312,21 +279,13 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
     .sort((a, b) => {
       if (a.after.safe !== b.after.safe) return a.after.safe ? 1 : -1;
       if (a.after.buffer !== b.after.buffer) return a.after.buffer - b.after.buffer;
-      return (combinedMissedHours[b.subject.id] ?? 0) - (combinedMissedHours[a.subject.id] ?? 0);
+      return (
+        (combinedMissedHours[b.subject.id] ?? 0) -
+        (combinedMissedHours[a.subject.id] ?? 0)
+      );
     });
 
   const visibleImpact = showAllImpact ? sortedImpact : sortedImpact.slice(0, 2);
-
-  const totalWeeklyMissed = Object.values(weeklyMissedHours).reduce(
-    (s, h) => s + h,
-    0
-  );
-  const bottleneckName =
-    weeklyResult.failsAt === "overall"
-      ? "Overall"
-      : formatSubjectDisplayName(
-          subjectById.get(weeklyResult.failsAt)?.name ?? weeklyResult.failsAt
-        );
 
   return (
     <div className="space-y-6">
@@ -341,7 +300,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
             color: "var(--text-main)",
           }}
         >
-          Simulator
+          Planner
         </h1>
 
         <HeaderOverflowMenu
@@ -349,13 +308,13 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
             {
               label: "Reset",
               Icon: RotateCcw,
-              onClick: clearAllSimulations,
+              onClick: clearCurrentMode,
             },
           ]}
         />
       </header>
 
-      {/* Pill Segmented Control (Upcoming days / Weekly habit) */}
+      {/* Pill Segmented Control (Upcoming days / Recovery plan) */}
       <div
         className="grid grid-cols-2 p-1 rounded-full"
         style={{
@@ -366,7 +325,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
         {(
           [
             { id: "days", label: "Upcoming days" },
-            { id: "weekly", label: "Weekly habit" },
+            { id: "recovery", label: "Recovery plan" },
           ] as const
         ).map((tab) => {
           const active = subTab === tab.id;
@@ -399,7 +358,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
             style={{
               backgroundColor: "var(--accent-lime)",
               color: "var(--text-on-lime)",
-              borderRadius: "var(--radius-tile)",
+              borderRadius: "var(--radius-hero)",
             }}
           >
             <div className="min-w-0 space-y-0.5">
@@ -490,7 +449,6 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                 borderRadius: "var(--radius-tile)",
               }}
             >
-              {/* Weekday column headers */}
               <div className="grid grid-cols-7 text-center">
                 {CAL_HEADER_DAYS.map((label, i) => (
                   <span
@@ -503,7 +461,6 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                 ))}
               </div>
 
-              {/* Calendar Grid */}
               <div className="grid grid-cols-7 gap-y-1.5 gap-x-1">
                 {Array.from({ length: calendarGrid.leadingBlanks }).map(
                   (_, i) => (
@@ -575,7 +532,6 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                 })}
               </div>
 
-              {/* Footer */}
               <div
                 className="flex items-center justify-between pt-3"
                 style={{ borderTop: "1px solid var(--divider-inset)" }}
@@ -592,7 +548,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
 
                 <button
                   type="button"
-                  onClick={clearAllSimulations}
+                  onClick={clearCurrentMode}
                   disabled={
                     selectedDates.length === 0 && customTotalHours === 0
                   }
@@ -633,7 +589,9 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                   <ChevronRight
                     size={14}
                     strokeWidth={1.75}
-                    className={showAllImpact ? "rotate-90 transition-transform" : ""}
+                    className={
+                      showAllImpact ? "rotate-90 transition-transform" : ""
+                    }
                   />
                 </button>
               )}
@@ -647,7 +605,8 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                       after.attended,
                       after.total
                     )}h`
-                  : idx === 0 || (sortedImpact[0] && !sortedImpact[0].after.safe && idx === 1)
+                  : idx === 0 ||
+                    (sortedImpact[0] && !sortedImpact[0].after.safe && idx === 1)
                   ? `Lowest buffer · ${after.buffer}h left`
                   : `${after.buffer}h buffer left`;
 
@@ -738,190 +697,20 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
       )}
 
       {/* ====================================================================
-          WEEKLY HABIT
+          RECOVERY PLAN
       ==================================================================== */}
-      {subTab === "weekly" && (
-        <div className="space-y-6">
-          {/* Pinned Lime Answer Card */}
-          <section
-            className="sticky top-3 z-20 px-5 py-4 flex items-center justify-between gap-3"
-            style={{
-              backgroundColor: "var(--accent-lime)",
-              color: "var(--text-on-lime)",
-              borderRadius: "var(--radius-tile)",
-            }}
-          >
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-[16px] font-bold leading-snug">
-                {totalWeeklyMissed === 0
-                  ? "Weekly habit"
-                  : weeklyResult.safeWeeks > 0
-                  ? "Safe duration"
-                  : "Limit reached"}
-              </p>
-              <p className="text-[13px] font-medium leading-snug truncate">
-                {totalWeeklyMissed === 0
-                  ? "Select a repeating weekday or subject below"
-                  : `${totalWeeklyMissed}h/wk · Bottleneck: ${bottleneckName}`}
-              </p>
-            </div>
-
-            <div className="font-extrabold tabular-nums whitespace-nowrap shrink-0 text-[28px]">
-              {totalWeeklyMissed === 0
-                ? "—"
-                : weeklyResult.safeWeeks === Infinity
-                ? "∞ wks"
-                : `${weeklyResult.safeWeeks} ${
-                    weeklyResult.safeWeeks === 1 ? "wk" : "wks"
-                  }`}
-            </div>
-          </section>
-
-          {/* Skip every weekday */}
-          <section className="space-y-3">
-            <h2
-              className="font-bold tracking-tight"
-              style={{
-                fontSize: "var(--text-heading)",
-                color: "var(--text-main)",
-              }}
-            >
-              Skip every weekday
-            </h2>
-
-            <div className="grid grid-cols-3 gap-2">
-              {WEEKDAY_KEYS.map((wd) => {
-                const hrs = (timetable[wd] ?? []).reduce(
-                  (s, p) => s + p.hours,
-                  0
-                );
-                const active = habitWeekdays.includes(wd);
-                return (
-                  <button
-                    key={wd}
-                    type="button"
-                    disabled={hrs === 0}
-                    onClick={() => toggleHabitWeekday(wd)}
-                    className="flex flex-col items-center justify-center rounded-2xl py-2.5 disabled:opacity-40 transition-colors"
-                    style={{
-                      minHeight: "56px",
-                      backgroundColor: active
-                        ? "var(--calendar-selected-bg)"
-                        : "var(--bg-card)",
-                      color: active
-                        ? "var(--calendar-selected-text)"
-                        : "var(--text-main)",
-                      border: "1px solid var(--border-hairline)",
-                    }}
-                  >
-                    <span className="text-[14px] font-semibold">
-                      Every {WEEKDAY_SHORT_LABELS[wd]}
-                    </span>
-                    <span
-                      className="text-[13px] tabular-nums"
-                      style={{
-                        color: active
-                          ? "var(--calendar-selected-text)"
-                          : "var(--text-secondary)",
-                        opacity: active ? 0.85 : 1,
-                      }}
-                    >
-                      {hrs}h/wk
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Per-subject weekly sessions */}
-          <section className="space-y-3">
-            <h2
-              className="font-bold tracking-tight"
-              style={{
-                fontSize: "var(--text-heading)",
-                color: "var(--text-main)",
-              }}
-            >
-              Weekly sessions per subject
-            </h2>
-
-            <ul className="space-y-2">
-              {subjects.map((s) => {
-                const customWk = habitCustomHours[s.id] ?? 0;
-                const step = Math.max(1, s.hoursPerSession);
-                return (
-                  <li
-                    key={s.id}
-                    className="flex items-center justify-between gap-3 p-4"
-                    style={{
-                      minHeight: "72px",
-                      borderRadius: "var(--radius-tile)",
-                      backgroundColor: "var(--bg-card)",
-                      border: "1px solid var(--border-hairline)",
-                    }}
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p
-                        className="font-medium truncate"
-                        style={{
-                          fontSize: "var(--text-row)",
-                          color: "var(--text-main)",
-                        }}
-                      >
-                        {formatSubjectDisplayName(s.name)}
-                      </p>
-                      <p
-                        className="tabular-nums"
-                        style={{
-                          fontSize: "var(--text-secondary-size)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {step}h per session
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`Decrease weekly hours for ${s.name}`}
-                        disabled={customWk === 0}
-                        onClick={() => stepHabitHour(s.id, -step)}
-                        className="flex items-center justify-center rounded-full disabled:opacity-35"
-                        style={{
-                          width: "44px",
-                          height: "44px",
-                          backgroundColor: "var(--bg-raised)",
-                          color: "var(--text-main)",
-                        }}
-                      >
-                        <Minus size={16} strokeWidth={1.75} />
-                      </button>
-                      <span className="w-10 text-center text-[16px] font-semibold tabular-nums">
-                        {customWk}h
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Increase weekly hours for ${s.name}`}
-                        onClick={() => stepHabitHour(s.id, step)}
-                        className="flex items-center justify-center rounded-full"
-                        style={{
-                          width: "44px",
-                          height: "44px",
-                          backgroundColor: "var(--bg-raised)",
-                          color: "var(--text-main)",
-                        }}
-                      >
-                        <Plus size={16} strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        </div>
+      {subTab === "recovery" && (
+        <RecoveryPlanPanel
+          subjects={subjects}
+          todayDate={todayDate}
+          timetable={timetable}
+          overrides={overrides}
+          loggedDates={loggedDatesSet}
+          targetPercent={targetPercent}
+          onChangeTargetPercent={setTargetPercent}
+          targetDate={targetDate}
+          onChangeTargetDate={setTargetDate}
+        />
       )}
 
       {/* ====================================================================

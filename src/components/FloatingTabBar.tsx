@@ -32,7 +32,7 @@ const TABS: Array<{
 }> = [
   { id: "dashboard", label: "Dashboard", Icon: Home },
   { id: "schedule", label: "Schedule", Icon: Calendar },
-  { id: "simulator", label: "Simulator", Icon: SlidersHorizontal },
+  { id: "simulator", label: "Planner", Icon: SlidersHorizontal },
   { id: "dutyleave", label: "Duty leave", Icon: FileCheck },
   { id: "settings", label: "Settings", Icon: Settings },
 ];
