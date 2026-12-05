@@ -1,0 +1,127 @@
+/* ==========================================================================
+   seventy-five Design Tokens & Semantic Surfaces
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Core Surfaces (cool blue-black graphite) */
+  --bg-canvas: #08090c;
+  --bg-card: #14161b;
+  --bg-raised: #1e2128;
+  --bg-track: #2b2f38;
+  --bg-backdrop: rgba(8, 9, 12, 0.78);
+  --bg-tab-bar: rgba(20, 22, 27, 0.94);
+
+  /* Typography */
+  --text-main: #f4f6f8;
+  --text-secondary: #a3a9b5;
+
+  /* Lime Accent (shared across themes) */
+  --accent-lime: #c9f25a;
+  --text-on-lime: #10130a;
+  --lime-track-hatch: rgba(16, 19, 10, 0.22);
+  --lime-present-tint: rgba(201, 242, 90, 0.12);
+  --lime-present-text: #c9f25a;
+
+  /* Semantic Status */
+  --color-danger: #ff5c4d;
+  --color-danger-tint: #261416;
+  --color-danger-surface: #1e2128;
+  --color-danger-border: rgba(255, 92, 77, 0.4);
+  --color-danger-pill-bg: #d94336;
+  --color-danger-pill-text: #ffffff;
+  --color-warning: #f5b83d;
+  --color-success: #34c759;
+
+  /* Hairlines & Dividers */
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --divider-inset: rgba(255, 255, 255, 0.08);
+
+  /* Progress Bars & Calendar Selections */
+  --bar-safe-fill: #f4f6f8;
+  --bar-tick: #ffffff;
+  --calendar-selected-bg: #f4f6f8;
+  --calendar-selected-text: #08090c;
+  --calendar-holiday-hatch: rgba(255, 255, 255, 0.12);
+  --track-hatch: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Core Surfaces (warm stone) */
+  --bg-canvas: #f4f5ee;
+  --bg-card: #ffffff;
+  --bg-raised: #eceee4;
+  --bg-track: #dde0d2;
+  --bg-backdrop: rgba(20, 22, 15, 0.36);
+  --bg-tab-bar: rgba(255, 255, 255, 0.94);
+
+  /* Typography */
+  --text-main: #14160f;
+  --text-secondary: #6b6f60;
+
+  /* Lime Accent */
+  --accent-lime: #c9f25a;
+  --text-on-lime: #10130a;
+  --lime-track-hatch: rgba(16, 19, 10, 0.22);
+  --lime-present-tint: rgba(201, 242, 90, 0.34);
+  --lime-present-text: #10130a;
+
+  /* Semantic Status */
+  --color-danger: #d93b2b;
+  --color-danger-tint: #fbe9e6;
+  --color-danger-surface: #fbe9e6;
+  --color-danger-border: transparent;
+  --color-danger-pill-bg: #d93b2b;
+  --color-danger-pill-text: #ffffff;
+  --color-warning: #d98e0b;
+  --color-success: #169c46;
+
+  /* Hairlines & Dividers */
+  --border-hairline: rgba(20, 22, 15, 0.08);
+  --border-strong: rgba(20, 22, 15, 0.16);
+  --divider-inset: rgba(20, 22, 15, 0.08);
+
+  /* Progress Bars & Calendar Selections */
+  --bar-safe-fill: rgba(20, 22, 15, 0.7);
+  --bar-tick: #14160f;
+  --calendar-selected-bg: #14160f;
+  --calendar-selected-text: #ffffff;
+  --calendar-holiday-hatch: rgba(20, 22, 15, 0.12);
+  --track-hatch: rgba(20, 22, 15, 0.08);
+}
+
+:root {
+  /* Typography */
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --text-hero: clamp(56px, 16vw, 72px);
+  --text-page-title: 30px;
+  --text-heading: 20px;
+  --text-key: 18px;
+  --text-row: 16px;
+  --text-secondary-size: 13px;
+
+  /* Radii */
+  --radius-hero: 32px;
+  --radius-tile: 24px;
+  --radius-pill: 9999px;
+
+  /* 4pt Spacing Grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --screen-margin: 16px;
+  --section-gap: 24px;
+  --row-gap: 8px;
+  --touch-min: 44px;
+}

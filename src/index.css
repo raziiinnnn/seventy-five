@@ -1,10 +1,61 @@
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/700.css";
+@import "@fontsource/plus-jakarta-sans/800.css";
 @import "tailwindcss";
+@import "./styles/tokens.css";
 
 @layer base {
   html,
   body {
-    background-color: #030712;
-    color: #ffffff;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-main);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
   }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hatched diagonal background utilities using theme tokens only */
+.bg-hatch-lime {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--lime-track-hatch) 4px,
+    var(--lime-track-hatch) 7px
+  );
+}
+
+.bg-hatch-track {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--track-hatch) 4px,
+    var(--track-hatch) 7px
+  );
+}
+
+.bg-hatch-holiday {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--calendar-holiday-hatch) 4px,
+    var(--calendar-holiday-hatch) 7px
+  );
 }
