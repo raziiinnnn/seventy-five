@@ -1,23 +1,12 @@
 /**
- * ScheduleView — Daily Attendance Logger, Calendar Overrides, and Weekly Timetable Editor (Step 7).
- *
- * Sub-tab 1: Daily Log & Calendar
- *  - Date Picker bar with Prev/Next arrows, date input, and day-type badge.
- *  - 1-Tap Day Overrides: Mark as Holiday (with optional reason), Clone Weekday Timetable, Reset.
- *  - Period Check-In List using `getScheduledPeriodsForDate` & `useLogsForDate`.
- *  - Recent Local Overlay Receipts list to inspect or clear local log dates.
- *
- * Sub-tab 2: Weekly Timetable
- *  - Mon–Sat pills, per-period subject `<select>` (`[slot] code — name`), hours (`1h..4h`),
- *    reorder up/down, delete, "+ Add Period" (defaults to `hoursPerSession`), and "Save Timetable".
+ * ScheduleView — Daily Log & Timetable Editor matching docs/ui-reference/schedule.png.
  */
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
-  Calendar,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   CalendarOff,
   Copy,
   RotateCcw,
@@ -25,11 +14,9 @@ import {
   Plus,
   ArrowUp,
   ArrowDown,
-  Save,
+  X,
   Check,
-  AlertTriangle,
   Clock,
-  ReceiptText,
 } from "lucide-react";
 import {
   addDaysToDate,
@@ -45,10 +32,10 @@ import type {
 } from "@/engine/types2";
 import {
   useSubjects,
+  useEffectiveSubjects,
   useTimetable,
   useCalendarOverrides,
   useLogsForDate,
-  useDailyLogs,
   useAppCatchUpQueue,
 } from "@/hooks/useAttendanceStore";
 import {
@@ -59,9 +46,11 @@ import {
 } from "@/db/logActions";
 import {
   formatDateWithWeekday,
+  formatPctTruncated,
+  formatSubjectDisplayName,
   WEEKDAY_SHORT_LABELS,
 } from "@/utils/attendanceFormat";
-import { PeriodStatusPills } from "@/components/PeriodStatusPills";
+import { HeaderOverflowMenu, type OverflowMenuItem } from "@/components/HeaderOverflowMenu";
 
 interface ScheduleViewProps {
   todayDate: string;
@@ -72,27 +61,67 @@ const CLONE_WEEKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
 const ALL_WEEKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat"];
 const HOUR_OPTIONS = [1, 2, 3, 4] as const;
 
+const STATUS_META: Record<
+  PeriodEvent,
+  { label: string; bg: string; color: string }
+> = {
+  present: {
+    label: "Present",
+    bg: "var(--lime-present-tint)",
+    color: "var(--lime-present-text)",
+  },
+  absent: {
+    label: "Absent",
+    bg: "var(--color-danger-pill-bg)",
+    color: "var(--color-danger-pill-text)",
+  },
+  dl: {
+    label: "DL",
+    bg: "var(--bg-raised)",
+    color: "var(--text-main)",
+  },
+  cancelled: {
+    label: "Off",
+    bg: "var(--bg-raised)",
+    color: "var(--text-secondary)",
+  },
+};
+
+const STATUS_PICKER_OPTIONS: Array<{
+  value: PeriodEvent;
+  label: string;
+  desc: string;
+}> = [
+  { value: "present", label: "Present", desc: "Counts toward attended & total" },
+  { value: "absent", label: "Absent", desc: "Counts toward total only" },
+  { value: "dl", label: "DL", desc: "Duty leave — pending approval" },
+  { value: "cancelled", label: "Off", desc: "Class cancelled — excluded" },
+];
+
 export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
   const subjects = useSubjects();
+  const effectiveSubjects = useEffectiveSubjects();
   const timetable = useTimetable();
   const overrides = useCalendarOverrides();
-  const allLogs = useDailyLogs();
   const catchUpQueue = useAppCatchUpQueue(todayDate);
 
   const [subTab, setSubTab] = useState<"daily" | "timetable">("daily");
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const existingLogs = useLogsForDate(selectedDate);
+  const dateInputRef = useRef<HTMLInputElement>(null);
 
-  // Holiday reason + daily log draft state
-  const [holidayReason, setHolidayReason] = useState("Holiday");
+  // Daily log state
   const [draftStatuses, setDraftStatuses] = useState<Record<number, PeriodEvent>>({});
+  const [statusPickerIdx, setStatusPickerIdx] = useState<number | null>(null);
   const [dailySaving, setDailySaving] = useState(false);
-  const [dailyNotice, setDailyNotice] = useState<{
-    kind: "ok" | "error";
-    msg: string;
-  } | null>(null);
+  const [dailySavedFeedback, setDailySavedFeedback] = useState(false);
 
-  // Weekly timetable editor state
+  // Override sheets
+  const [holidaySheetOpen, setHolidaySheetOpen] = useState(false);
+  const [holidayReason, setHolidayReason] = useState("Holiday");
+  const [cloneSheetOpen, setCloneSheetOpen] = useState(false);
+
+  // Timetable editor state
   const [selectedWeekday, setSelectedWeekday] = useState<Weekday>(() => {
     const k = getWeekdayKey(todayDate);
     return k === "sun" ? "mon" : k;
@@ -100,7 +129,7 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
   const [draftPeriods, setDraftPeriods] = useState<ScheduledPeriod[]>([]);
   const [ttDirty, setTtDirty] = useState(false);
   const [ttSaving, setTtSaving] = useState(false);
-  const [ttSavedBanner, setTtSavedBanner] = useState(false);
+  const [ttSavedFeedback, setTtSavedFeedback] = useState(false);
 
   // Subject lookup maps
   const { subjectById, subjectByCode } = useMemo(() => {
@@ -117,36 +146,35 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
     return subjectById.get(rawId) ?? subjectByCode.get(rawId.toUpperCase());
   }
 
-  // Scheduled periods for selectedDate
   const scheduledPeriods = useMemo<ScheduledPeriod[]>(() => {
     if (!timetable || !overrides) return [];
     return getScheduledPeriodsForDate(selectedDate, timetable, overrides);
   }, [selectedDate, timetable, overrides]);
 
-  // Sync period check-in draft whenever date, scheduled periods, or DB logs change
+  // Sync draft statuses from saved DB logs for selectedDate
   useEffect(() => {
     if (!existingLogs) return;
     const next: Record<number, PeriodEvent> = {};
-    const usedLogIds = new Set<number>();
+    const usedLogIndices = new Set<number>();
 
     scheduledPeriods.forEach((p, idx) => {
       const resolvedId = resolveSubject(p.subjectId)?.id ?? p.subjectId;
-      const matched = existingLogs.find(
+      const matchIdx = existingLogs.findIndex(
         (l, li) =>
-          !usedLogIds.has(li) &&
+          !usedLogIndices.has(li) &&
           l.period === p.period &&
           (l.subjectId === resolvedId || l.subjectId === p.subjectId)
       );
-      if (matched) {
-        usedLogIds.add(existingLogs.indexOf(matched));
-        next[idx] = matched.status;
+      if (matchIdx >= 0) {
+        usedLogIndices.add(matchIdx);
+        next[idx] = existingLogs[matchIdx]!.status;
       } else {
-        const byPeriod = existingLogs.find(
-          (l, li) => !usedLogIds.has(li) && l.period === p.period
+        const periodIdx = existingLogs.findIndex(
+          (l, li) => !usedLogIndices.has(li) && l.period === p.period
         );
-        if (byPeriod) {
-          usedLogIds.add(existingLogs.indexOf(byPeriod));
-          next[idx] = byPeriod.status;
+        if (periodIdx >= 0) {
+          usedLogIndices.add(periodIdx);
+          next[idx] = existingLogs[periodIdx]!.status;
         } else {
           next[idx] = "present";
         }
@@ -154,133 +182,172 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
     });
 
     setDraftStatuses(next);
+    setDailySavedFeedback(false);
   }, [selectedDate, existingLogs, scheduledPeriods]);
 
-  // Sync holiday reason input if selectedDate has a holiday override
   const activeOverride: CalendarOverride | undefined = overrides?.[selectedDate];
+
   useEffect(() => {
     if (activeOverride?.kind === "holiday" && activeOverride.reason) {
       setHolidayReason(activeOverride.reason);
     } else {
       setHolidayReason("Holiday");
     }
-    setDailyNotice(null);
   }, [selectedDate, activeOverride]);
 
-  // Sync timetable draft when switching weekday or when DB loads initially
   useEffect(() => {
     if (!timetable) return;
     const rows = timetable[selectedWeekday] ?? [];
     setDraftPeriods(rows.map((p) => ({ ...p })));
     setTtDirty(false);
-    setTtSavedBanner(false);
+    setTtSavedFeedback(false);
   }, [selectedWeekday, timetable]);
 
-  // Group non-retired local overlay logs by date (newest first)
-  const receiptDates = useMemo(() => {
-    if (!allLogs || !subjects) return [];
-    const asOfBySubject = new Map(subjects.map((s) => [s.id, s.asOfDate]));
-
-    const grouped = new Map<
-      string,
-      {
-        date: string;
-        present: number;
-        absent: number;
-        dl: number;
-        cancelled: number;
-        isActiveOverlay: boolean;
-      }
-    >();
-
-    for (const log of allLogs) {
-      const entry = grouped.get(log.date) ?? {
-        date: log.date,
-        present: 0,
-        absent: 0,
-        dl: 0,
-        cancelled: 0,
-        isActiveOverlay: false,
+  // Compute live "Effect of this day" preview without modifying stored state
+  const dayEffect = useMemo(() => {
+    if (!effectiveSubjects || !existingLogs) {
+      return {
+        beforePct: "0.0",
+        afterPct: "0.0",
+        summary: "Loading schedule…",
+        changed: false,
       };
-      entry[log.status] += log.hours;
-      const anchorDate = asOfBySubject.get(log.subjectId);
-      if (anchorDate && log.date > anchorDate) {
-        entry.isActiveOverlay = true;
-      }
-      grouped.set(log.date, entry);
     }
 
-    return Array.from(grouped.values()).sort((a, b) =>
-      b.date.localeCompare(a.date)
+    let baseAttended = 0;
+    let baseTotal = 0;
+    const effectiveById = new Map(effectiveSubjects.map((s) => [s.id, s]));
+
+    for (const s of effectiveSubjects) {
+      baseAttended += s.attended;
+      baseTotal += s.total;
+    }
+
+    // Remove existing saved logs on selectedDate that sit above anchor so baseline is clean
+    for (const log of existingLogs) {
+      const subj = effectiveById.get(log.subjectId);
+      if (!subj || selectedDate <= subj.asOfDate) continue;
+      if (log.status === "present") {
+        baseAttended -= log.hours;
+        baseTotal -= log.hours;
+      } else if (log.status === "absent" || log.status === "dl") {
+        baseTotal -= log.hours;
+      }
+    }
+
+    let addAttended = 0;
+    let addTotal = 0;
+    let presentHours = 0;
+    let absentHours = 0;
+    let dlHours = 0;
+    let offHours = 0;
+    let anyCountsOverAnchor = false;
+
+    scheduledPeriods.forEach((p, idx) => {
+      const status = draftStatuses[idx] ?? "present";
+      if (status === "present") presentHours += p.hours;
+      else if (status === "absent") absentHours += p.hours;
+      else if (status === "dl") dlHours += p.hours;
+      else offHours += p.hours;
+
+      const resolved = resolveSubject(p.subjectId);
+      const eff = resolved ? effectiveById.get(resolved.id) : undefined;
+      if (!eff || selectedDate <= eff.asOfDate) return;
+
+      anyCountsOverAnchor = true;
+      if (status === "present") {
+        addAttended += p.hours;
+        addTotal += p.hours;
+      } else if (status === "absent" || status === "dl") {
+        addTotal += p.hours;
+      }
+    });
+
+    const beforePct = formatPctTruncated(baseAttended, baseTotal);
+    const afterPct = formatPctTruncated(
+      baseAttended + addAttended,
+      baseTotal + addTotal
     );
-  }, [allLogs, subjects]);
+
+    let summary = "No classes scheduled";
+    if (scheduledPeriods.length > 0) {
+      if (!anyCountsOverAnchor) {
+        summary = "On or before ETLAB anchor";
+      } else if (absentHours > 0) {
+        summary = `${absentHours} ${
+          absentHours === 1 ? "hour" : "hours"
+        } marked absent`;
+      } else if (dlHours > 0) {
+        summary = `${dlHours} ${
+          dlHours === 1 ? "hour" : "hours"
+        } marked duty leave`;
+      } else if (offHours > 0 && presentHours === 0) {
+        summary = "All classes marked off";
+      } else {
+        summary = `${presentHours} ${
+          presentHours === 1 ? "hour" : "hours"
+        } marked present`;
+      }
+    }
+
+    return {
+      beforePct,
+      afterPct,
+      summary,
+      changed: scheduledPeriods.length > 0 && anyCountsOverAnchor,
+    };
+  }, [effectiveSubjects, existingLogs, scheduledPeriods, draftStatuses, selectedDate]);
 
   if (!subjects || !timetable || !overrides) {
     return (
-      <div className="space-y-3 py-6">
-        <div className="h-24 rounded-2xl bg-gray-900 animate-pulse" />
-        <div className="h-44 rounded-2xl bg-gray-900 animate-pulse" />
+      <div className="space-y-4 pt-1">
+        <div
+          className="h-9 w-36 rounded-xl animate-pulse"
+          style={{ backgroundColor: "var(--bg-card)" }}
+        />
+        <div
+          className="h-24 animate-pulse"
+          style={{
+            backgroundColor: "var(--bg-card)",
+            borderRadius: "var(--radius-tile)",
+          }}
+        />
       </div>
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Day classification badge
-  // ---------------------------------------------------------------------------
-  function getDayTypeBadge(): { label: string; cls: string } {
+  function getDayTypeLabel(): string {
     if (activeOverride) {
       if (activeOverride.kind === "holiday") {
-        return {
-          label: activeOverride.reason
-            ? `Holiday (${activeOverride.reason})`
-            : "Holiday Override",
-          cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-        };
+        return activeOverride.reason || "Holiday";
       }
       if (activeOverride.kind === "follow_weekday") {
-        return {
-          label: `Cloned ${WEEKDAY_SHORT_LABELS[activeOverride.weekday]}`,
-          cls: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
-        };
+        return `Following ${WEEKDAY_SHORT_LABELS[activeOverride.weekday]}`;
       }
-      return {
-        label: "Custom Override",
-        cls: "bg-purple-500/15 text-purple-300 border-purple-500/30",
-      };
+      return "Custom schedule";
     }
-
     const wd = getWeekdayKey(selectedDate);
-    if (wd === "sun") {
-      return {
-        label: "Sunday (Holiday)",
-        cls: "bg-gray-800 text-gray-400 border-gray-700",
-      };
-    }
+    if (wd === "sun") return "Sunday · Holiday";
     if (wd === "sat") {
-      const working = isDefaultWorkingDay(selectedDate);
-      return working
-        ? {
-            label: "Working Saturday",
-            cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-          }
-        : {
-            label: "2nd/4th Saturday Holiday",
-            cls: "bg-gray-800 text-gray-400 border-gray-700",
-          };
+      return isDefaultWorkingDay(selectedDate)
+        ? "Working Saturday"
+        : "2nd & 4th Sat holiday";
     }
-    return {
-      label: "Default Working Day",
-      cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    };
+    return "Working day";
   }
 
-  // ---------------------------------------------------------------------------
-  // Daily Log & Override handlers
-  // ---------------------------------------------------------------------------
-  async function handleSaveDayLogs(overrideAll?: PeriodEvent) {
+  function handleMarkAllPresent() {
+    const next: Record<number, PeriodEvent> = {};
+    scheduledPeriods.forEach((_, idx) => {
+      next[idx] = "present";
+    });
+    setDraftStatuses(next);
+    setDailySavedFeedback(false);
+  }
+
+  async function handleSaveDayLog() {
     if (scheduledPeriods.length === 0 || dailySaving) return;
     setDailySaving(true);
-    setDailyNotice(null);
     try {
       const entries = scheduledPeriods.map((p, idx) => {
         const resolved = resolveSubject(p.subjectId);
@@ -288,116 +355,65 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
           period: p.period,
           subjectId: resolved?.id ?? p.subjectId,
           hours: p.hours,
-          status: overrideAll ?? draftStatuses[idx] ?? "present",
+          status: draftStatuses[idx] ?? "present",
         };
       });
       await saveDayAttendanceLogs(selectedDate, entries);
-      setDailyNotice({
-        kind: "ok",
-        msg: `Saved attendance log for ${formatDateWithWeekday(selectedDate)}.`,
-      });
-    } catch (err) {
-      setDailyNotice({
-        kind: "error",
-        msg: err instanceof Error ? err.message : "Failed to save log.",
-      });
+      setDailySavedFeedback(true);
+      window.setTimeout(() => setDailySavedFeedback(false), 2000);
     } finally {
       setDailySaving(false);
     }
   }
 
-  async function handleClearDayLogs(targetDate = selectedDate) {
-    if (dailySaving) return;
+  async function handleToggleHolidayConfirm() {
     setDailySaving(true);
-    setDailyNotice(null);
-    try {
-      await clearDayAttendanceLogs(targetDate);
-      setDailyNotice({
-        kind: "ok",
-        msg: `Cleared local log for ${formatDateWithWeekday(targetDate)}.`,
-      });
-    } catch (err) {
-      setDailyNotice({
-        kind: "error",
-        msg: err instanceof Error ? err.message : "Failed to clear log.",
-      });
-    } finally {
-      setDailySaving(false);
-    }
-  }
-
-  async function handleToggleHoliday() {
-    if (dailySaving) return;
-    setDailySaving(true);
-    setDailyNotice(null);
     try {
       if (activeOverride?.kind === "holiday") {
         await setDateOverride(selectedDate, null);
-        setDailyNotice({
-          kind: "ok",
-          msg: `Removed holiday override for ${formatDateWithWeekday(selectedDate)}.`,
-        });
       } else {
-        const reason = holidayReason.trim() || "Holiday";
-        await setDateOverride(selectedDate, { kind: "holiday", reason });
-        setDailyNotice({
-          kind: "ok",
-          msg: `Marked ${formatDateWithWeekday(selectedDate)} as ${reason}.`,
+        await setDateOverride(selectedDate, {
+          kind: "holiday",
+          reason: holidayReason.trim() || "Holiday",
         });
       }
-    } catch (err) {
-      setDailyNotice({
-        kind: "error",
-        msg: err instanceof Error ? err.message : "Failed to update override.",
-      });
+      setHolidaySheetOpen(false);
     } finally {
       setDailySaving(false);
     }
   }
 
-  async function handleCloneWeekday(weekday: Weekday) {
-    if (dailySaving) return;
+  async function handleCloneWeekday(wd: Weekday) {
     setDailySaving(true);
-    setDailyNotice(null);
     try {
-      await setDateOverride(selectedDate, { kind: "follow_weekday", weekday });
-      setDailyNotice({
-        kind: "ok",
-        msg: `${formatDateWithWeekday(selectedDate)} now follows ${WEEKDAY_SHORT_LABELS[weekday]} timetable.`,
-      });
-    } catch (err) {
-      setDailyNotice({
-        kind: "error",
-        msg: err instanceof Error ? err.message : "Failed to clone weekday.",
-      });
+      await setDateOverride(selectedDate, { kind: "follow_weekday", weekday: wd });
+      setCloneSheetOpen(false);
     } finally {
       setDailySaving(false);
     }
   }
 
   async function handleResetOverride() {
-    if (dailySaving) return;
     setDailySaving(true);
-    setDailyNotice(null);
     try {
       await setDateOverride(selectedDate, null);
-      setDailyNotice({
-        kind: "ok",
-        msg: `Reset ${formatDateWithWeekday(selectedDate)} to default calendar.`,
-      });
-    } catch (err) {
-      setDailyNotice({
-        kind: "error",
-        msg: err instanceof Error ? err.message : "Failed to reset override.",
-      });
+      setHolidaySheetOpen(false);
+      setCloneSheetOpen(false);
     } finally {
       setDailySaving(false);
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Weekly Timetable handlers
-  // ---------------------------------------------------------------------------
+  async function handleClearDayLogs() {
+    setDailySaving(true);
+    try {
+      await clearDayAttendanceLogs(selectedDate);
+    } finally {
+      setDailySaving(false);
+    }
+  }
+
+  // Weekly timetable editing helpers
   function handleSubjectChange(idx: number, newSubjectId: string) {
     const subj = resolveSubject(newSubjectId);
     setDraftPeriods((prev) =>
@@ -412,19 +428,19 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
       )
     );
     setTtDirty(true);
-    setTtSavedBanner(false);
+    setTtSavedFeedback(false);
   }
 
-  function handleHoursChange(idx: number, hours: number) {
+  function handleHoursChange(idx: number, hrs: number) {
     setDraftPeriods((prev) =>
-      prev.map((p, i) => (i === idx ? { ...p, hours } : p))
+      prev.map((p, i) => (i === idx ? { ...p, hours: hrs } : p))
     );
     setTtDirty(true);
-    setTtSavedBanner(false);
+    setTtSavedFeedback(false);
   }
 
-  function handleMovePeriod(idx: number, direction: -1 | 1) {
-    const target = idx + direction;
+  function handleMovePeriod(idx: number, dir: -1 | 1) {
+    const target = idx + dir;
     if (target < 0 || target >= draftPeriods.length) return;
     setDraftPeriods((prev) => {
       const next = prev.map((p) => ({ ...p }));
@@ -436,7 +452,7 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
       return next.map((p, i) => ({ ...p, period: i + 1 }));
     });
     setTtDirty(true);
-    setTtSavedBanner(false);
+    setTtSavedFeedback(false);
   }
 
   function handleDeletePeriod(idx: number) {
@@ -446,22 +462,22 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
         .map((p, i) => ({ ...p, period: i + 1 }))
     );
     setTtDirty(true);
-    setTtSavedBanner(false);
+    setTtSavedFeedback(false);
   }
 
   function handleAddPeriod() {
-    const firstSubject = subjects?.[0];
-    if (!firstSubject) return;
+    const first = subjects?.[0];
+    if (!first) return;
     setDraftPeriods((prev) => [
       ...prev,
       {
         period: prev.length + 1,
-        subjectId: firstSubject.id,
-        hours: Math.max(1, firstSubject.hoursPerSession),
+        subjectId: first.id,
+        hours: Math.max(1, first.hoursPerSession),
       },
     ]);
     setTtDirty(true);
-    setTtSavedBanner(false);
+    setTtSavedFeedback(false);
   }
 
   async function handleSaveTimetable() {
@@ -470,406 +486,335 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
     try {
       await saveWeekdayTimetable(selectedWeekday, draftPeriods);
       setTtDirty(false);
-      setTtSavedBanner(true);
+      setTtSavedFeedback(true);
+      window.setTimeout(() => setTtSavedFeedback(false), 2000);
     } finally {
       setTtSaving(false);
     }
   }
 
-  const dayBadge = getDayTypeBadge();
-  const isLoggedDate = (existingLogs?.length ?? 0) > 0;
+  const isLogged = (existingLogs?.length ?? 0) > 0;
+  const overflowItems: OverflowMenuItem[] = [
+    {
+      label:
+        activeOverride?.kind === "holiday" ? "Unmark holiday" : "Mark holiday",
+      Icon: CalendarOff,
+      onClick: () => setHolidaySheetOpen(true),
+    },
+    {
+      label: "Clone weekday",
+      Icon: Copy,
+      onClick: () => setCloneSheetOpen(true),
+    },
+    ...(activeOverride
+      ? [
+          {
+            label: "Reset override",
+            Icon: RotateCcw,
+            onClick: () => handleResetOverride(),
+          },
+        ]
+      : []),
+    ...(catchUpQueue && catchUpQueue.length > 0 && onOpenCatchUp
+      ? [
+          {
+            label: `Catch-up queue (${catchUpQueue.length})`,
+            Icon: Clock,
+            onClick: onOpenCatchUp,
+          },
+        ]
+      : []),
+    ...(isLogged
+      ? [
+          {
+            label: "Clear day log",
+            Icon: Trash2,
+            danger: true,
+            onClick: () => handleClearDayLogs(),
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <div className="space-y-4">
-      {/* Sub-tab Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 bg-gray-900 p-1 rounded-xl border border-gray-800/80">
-        <button
-          type="button"
-          onClick={() => setSubTab("daily")}
-          className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
-            subTab === "daily"
-              ? "bg-indigo-600 text-white shadow-sm"
-              : "text-gray-400 hover:text-gray-200"
-          }`}
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex items-center justify-between">
+        <h1
+          className="font-bold tracking-tight"
+          style={{
+            fontSize: "var(--text-page-title)",
+            lineHeight: 1.15,
+            letterSpacing: "-0.02em",
+            color: "var(--text-main)",
+          }}
         >
-          <Calendar className="w-3.5 h-3.5 shrink-0" />
-          Daily Log &amp; Calendar
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("timetable")}
-          className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
-            subTab === "timetable"
-              ? "bg-indigo-600 text-white shadow-sm"
-              : "text-gray-400 hover:text-gray-200"
-          }`}
-        >
-          <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-          Weekly Timetable
-        </button>
+          Schedule
+        </h1>
+
+        <HeaderOverflowMenu items={overflowItems} />
+      </header>
+
+      {/* Pill Segmented Control (Daily log / Timetable) */}
+      <div
+        className="grid grid-cols-2 p-1 rounded-full"
+        style={{
+          backgroundColor: "var(--bg-raised)",
+          border: "1px solid var(--border-hairline)",
+        }}
+      >
+        {(
+          [
+            { id: "daily", label: "Daily log" },
+            { id: "timetable", label: "Timetable" },
+          ] as const
+        ).map((tab) => {
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id)}
+              className="rounded-full text-[14px] font-semibold transition-colors"
+              style={{
+                minHeight: "40px",
+                backgroundColor: active ? "var(--bg-card)" : "transparent",
+                color: active ? "var(--text-main)" : "var(--text-secondary)",
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* ====================================================================
-          SUB-TAB 1: DAILY LOG & CALENDAR
+          DAILY LOG
       ==================================================================== */}
       {subTab === "daily" && (
-        <div className="space-y-4">
-          {/* Quick Catch-Up Link when days are pending */}
-          {catchUpQueue && catchUpQueue.length > 0 && onOpenCatchUp && (
+        <div className="space-y-6">
+          {/* Date Selector */}
+          <div className="flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={onOpenCatchUp}
-              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-amber-950/40 hover:bg-amber-950/60 border border-amber-500/30 rounded-xl text-amber-200 text-xs transition"
+              aria-label="Previous day"
+              onClick={() => setSelectedDate(addDaysToDate(selectedDate, -1))}
+              className="flex items-center justify-center rounded-2xl transition-opacity active:opacity-75"
+              style={{
+                width: "44px",
+                height: "44px",
+                backgroundColor: "var(--bg-card)",
+                border: "1px solid var(--border-hairline)",
+                color: "var(--text-main)",
+              }}
             >
-              <span className="flex items-center gap-2 text-left">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>
-                  <strong>{catchUpQueue.length}</strong> unlogged{" "}
-                  {catchUpQueue.length === 1 ? "day" : "days"} in Catch-Up Queue
-                </span>
-              </span>
-              <span className="font-semibold text-amber-300 whitespace-nowrap shrink-0">
-                Open Queue →
-              </span>
+              <ChevronLeft size={18} strokeWidth={1.75} />
             </button>
-          )}
 
-          {/* Date Picker Bar */}
-          <section className="bg-gray-900 border border-gray-800/80 rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                aria-label="Previous day"
-                onClick={() => setSelectedDate(addDaysToDate(selectedDate, -1))}
-                className="p-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 transition"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              <div className="flex-1 flex flex-col items-center gap-1 min-w-0">
-                <input
-                  type="date"
-                  aria-label="Select log date"
-                  value={selectedDate}
-                  onChange={(e) => {
-                    if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
-                      setSelectedDate(e.target.value);
-                    }
-                  }}
-                  className="bg-gray-800 border border-gray-700 text-white text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                />
-                <div className="flex items-center gap-1.5 flex-wrap justify-center">
-                  <span className="text-[11px] font-medium text-gray-300">
-                    {formatDateWithWeekday(selectedDate)}
-                    {selectedDate === todayDate ? " · Today" : ""}
-                  </span>
-                  <span
-                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${dayBadge.cls}`}
-                  >
-                    {dayBadge.label}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Next day"
-                onClick={() => setSelectedDate(addDaysToDate(selectedDate, 1))}
-                className="p-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 transition"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </section>
-
-          {/* 1-Tap Day Override Controls */}
-          <section className="bg-gray-900 border border-gray-800/80 rounded-2xl p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                Day Calendar Override
-              </h3>
-              {activeOverride && (
-                <button
-                  type="button"
-                  disabled={dailySaving}
-                  onClick={handleResetOverride}
-                  className="inline-flex items-center gap-1 text-[11px] text-gray-300 hover:text-white px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 transition"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  Reset to Default
-                </button>
-              )}
-            </div>
-
-            {/* Holiday Toggle + Optional Reason */}
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                placeholder="Reason (e.g. Rain Holiday, Strike)"
-                value={holidayReason}
-                onChange={(e) => setHolidayReason(e.target.value)}
-                className="flex-1 min-w-0 bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-gray-200 placeholder:text-gray-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-              <button
-                type="button"
-                disabled={dailySaving}
-                onClick={handleToggleHoliday}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition ${
-                  activeOverride?.kind === "holiday"
-                    ? "bg-amber-500/20 border-amber-400 text-amber-200"
-                    : "bg-gray-800 hover:bg-gray-700 border-gray-700 text-gray-200"
-                }`}
-              >
-                <CalendarOff className="w-3.5 h-3.5 shrink-0" />
-                {activeOverride?.kind === "holiday"
-                  ? "Unmark Holiday"
-                  : "Mark as Holiday"}
-              </button>
-            </div>
-
-            {/* Quick reason presets */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(["Holiday", "Rain Holiday", "Strike"] as const).map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setHolidayReason(preset)}
-                  className={`text-[10px] px-2 py-0.5 rounded-full border transition ${
-                    holidayReason === preset
-                      ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                      : "bg-gray-800/70 border-gray-800 text-gray-400 hover:text-gray-200"
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            {/* Clone Weekday Timetable */}
-            <div className="space-y-1.5 pt-1 border-t border-gray-800/80">
-              <p className="text-[11px] text-gray-400 flex items-center gap-1">
-                <Copy className="w-3 h-3 text-indigo-400" />
-                Clone Weekday Timetable (e.g. Working Saturday)
-              </p>
-              <div className="grid grid-cols-5 gap-1.5">
-                {CLONE_WEEKDAYS.map((wd) => {
-                  const isCloned =
-                    activeOverride?.kind === "follow_weekday" &&
-                    activeOverride.weekday === wd;
-                  return (
-                    <button
-                      key={wd}
-                      type="button"
-                      disabled={dailySaving}
-                      onClick={() => handleCloneWeekday(wd)}
-                      className={`py-1.5 rounded-lg text-xs font-semibold border transition ${
-                        isCloned
-                          ? "bg-indigo-600 text-white border-indigo-400"
-                          : "bg-gray-800/70 border-gray-800 text-gray-300 hover:border-gray-700"
-                      }`}
-                    >
-                      {WEEKDAY_SHORT_LABELS[wd]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {/* Status Feedback Banner */}
-          {dailyNotice && (
-            <div
-              className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs border ${
-                dailyNotice.kind === "ok"
-                  ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-200"
-                  : "bg-rose-950/50 border-rose-500/30 text-rose-200"
-              }`}
+            <button
+              type="button"
+              onClick={() => dateInputRef.current?.showPicker?.()}
+              className="relative flex flex-col items-center justify-center text-center min-w-0 px-2"
             >
-              {dailyNotice.kind === "ok" ? (
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-              )}
-              <span>{dailyNotice.msg}</span>
+              <span
+                className="font-semibold tabular-nums"
+                style={{
+                  fontSize: "var(--text-key)",
+                  color: "var(--text-main)",
+                }}
+              >
+                {formatDateWithWeekday(selectedDate)}
+              </span>
+              <span
+                className="leading-snug"
+                style={{
+                  fontSize: "var(--text-secondary-size)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {getDayTypeLabel()}
+              </span>
+              <input
+                ref={dateInputRef}
+                type="date"
+                aria-label="Pick date"
+                value={selectedDate}
+                onChange={(e) => {
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+                    setSelectedDate(e.target.value);
+                  }
+                }}
+                className="sr-only"
+              />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Next day"
+              onClick={() => setSelectedDate(addDaysToDate(selectedDate, 1))}
+              className="flex items-center justify-center rounded-2xl transition-opacity active:opacity-75"
+              style={{
+                width: "44px",
+                height: "44px",
+                backgroundColor: "var(--bg-card)",
+                border: "1px solid var(--border-hairline)",
+                color: "var(--text-main)",
+              }}
+            >
+              <ChevronRight size={18} strokeWidth={1.75} />
+            </button>
+          </div>
+
+          {/* Slim Lime Answer Card: Effect of this day */}
+          <section
+            className="px-5 py-4 flex items-center justify-between gap-3"
+            style={{
+              backgroundColor: "var(--accent-lime)",
+              color: "var(--text-on-lime)",
+              borderRadius: "var(--radius-tile)",
+            }}
+          >
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[16px] font-semibold leading-snug">
+                Effect of this day
+              </p>
+              <p className="text-[13px] font-medium leading-snug truncate">
+                {dayEffect.summary}
+              </p>
             </div>
-          )}
 
-          {/* Period Check-In List */}
-          <section className="bg-gray-900 border border-gray-800/80 rounded-2xl p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-300">
-                  Classes on {formatDateWithWeekday(selectedDate)}
-                </h3>
-                <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                    isLoggedDate
-                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                      : "bg-gray-800 text-gray-400 border-gray-700"
-                  }`}
-                >
-                  {isLoggedDate ? "Logged" : "Not logged"}
-                </span>
-              </div>
+            <div className="font-bold tabular-nums whitespace-nowrap shrink-0 text-[18px]">
+              {dayEffect.changed
+                ? `${dayEffect.beforePct}% → ${dayEffect.afterPct}%`
+                : `${dayEffect.beforePct}%`}
+            </div>
+          </section>
 
-              {isLoggedDate && (
+          {/* Classes Section */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2
+                className="font-bold tracking-tight"
+                style={{
+                  fontSize: "var(--text-heading)",
+                  color: "var(--text-main)",
+                }}
+              >
+                {selectedDate === todayDate
+                  ? "Today’s classes"
+                  : "Scheduled classes"}
+              </h2>
+
+              {scheduledPeriods.length > 0 && (
                 <button
                   type="button"
-                  disabled={dailySaving}
-                  onClick={() => handleClearDayLogs(selectedDate)}
-                  className="inline-flex items-center gap-1 text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/25 transition"
+                  onClick={handleMarkAllPresent}
+                  className="px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-opacity active:opacity-80"
+                  style={{
+                    minHeight: "36px",
+                    backgroundColor: "var(--bg-raised)",
+                    border: "1px solid var(--border-hairline)",
+                    color: "var(--text-main)",
+                  }}
                 >
-                  <Trash2 className="w-3 h-3" />
-                  Clear Log
+                  Mark all present
                 </button>
               )}
             </div>
 
             {scheduledPeriods.length === 0 ? (
-              <p className="text-xs text-gray-500 py-4 text-center bg-gray-950/50 rounded-xl border border-dashed border-gray-800">
-                No scheduled periods on this date. Use &ldquo;Clone Weekday
-                Timetable&rdquo; above if extra classes are held.
-              </p>
-            ) : (
-              <>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={dailySaving}
-                    onClick={() => handleSaveDayLogs("present")}
-                    className="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-200 text-xs font-semibold transition"
-                  >
-                    Quick: All Present
-                  </button>
-                  <button
-                    type="button"
-                    disabled={dailySaving}
-                    onClick={() => handleSaveDayLogs("absent")}
-                    className="flex-1 py-1.5 px-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/35 text-rose-200 text-xs font-semibold transition"
-                  >
-                    Quick: All Absent
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {scheduledPeriods.map((p, idx) => {
-                    const subj = resolveSubject(p.subjectId);
-                    return (
-                      <div
-                        key={`${selectedDate}-${p.period}-${idx}`}
-                        className="bg-gray-800/70 border border-gray-800 rounded-xl p-2.5 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-mono text-[11px] font-bold text-gray-400 shrink-0">
-                              P{p.period}
-                            </span>
-                            {subj?.slotLetter && (
-                              <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-mono text-[10px] font-bold shrink-0">
-                                {subj.slotLetter}
-                              </span>
-                            )}
-                            <span className="text-xs font-semibold text-white truncate">
-                              {subj?.name ?? p.subjectId}
-                            </span>
-                          </div>
-                          <span className="text-[11px] font-mono text-gray-400 shrink-0">
-                            {p.hours}h
-                          </span>
-                        </div>
-
-                        <PeriodStatusPills
-                          value={draftStatuses[idx] ?? "present"}
-                          onChange={(status) =>
-                            setDraftStatuses((prev) => ({ ...prev, [idx]: status }))
-                          }
-                          disabled={dailySaving}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-
+              <div
+                className="p-6 text-center space-y-3"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  border: "1px solid var(--border-hairline)",
+                  borderRadius: "var(--radius-tile)",
+                }}
+              >
+                <p
+                  className="text-[14px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  No classes scheduled for this day.
+                </p>
                 <button
                   type="button"
-                  disabled={dailySaving}
-                  onClick={() => handleSaveDayLogs()}
-                  className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                  onClick={() => setCloneSheetOpen(true)}
+                  className="px-4 rounded-full text-[13px] font-semibold"
+                  style={{
+                    minHeight: "40px",
+                    backgroundColor: "var(--bg-raised)",
+                    color: "var(--text-main)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  {isLoggedDate ? "Update Day Log" : "Save Day Log"}
+                  Clone weekday timetable
                 </button>
-              </>
-            )}
-          </section>
-
-          {/* Recent Local Overlay Receipts List */}
-          <section className="bg-gray-900 border border-gray-800/80 rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
-                <ReceiptText className="w-3.5 h-3.5 text-sky-400" />
-                Recent Local Receipts ({receiptDates.length})
-              </h3>
-              <span className="text-[10px] text-gray-500">Tap date to edit</span>
-            </div>
-
-            {receiptDates.length === 0 ? (
-              <p className="text-xs text-gray-500 py-2">
-                No active local attendance logs yet.
-              </p>
+              </div>
             ) : (
-              <ul className="space-y-1.5">
-                {receiptDates.map((item) => {
-                  const parts: string[] = [];
-                  if (item.present > 0) parts.push(`${item.present}h present`);
-                  if (item.absent > 0) parts.push(`${item.absent}h absent`);
-                  if (item.dl > 0) parts.push(`${item.dl}h DL`);
-                  if (item.cancelled > 0) parts.push(`${item.cancelled}h cancelled`);
+              <ul className="space-y-2">
+                {scheduledPeriods.map((p, idx) => {
+                  const subj = resolveSubject(p.subjectId);
+                  const status = draftStatuses[idx] ?? "present";
+                  const meta = STATUS_META[status];
+                  const isAbsent = status === "absent";
+                  const periodPrefix =
+                    p.hours > 1
+                      ? `P${p.period}–P${p.period + p.hours - 1}`
+                      : `P${p.period}`;
 
                   return (
                     <li
-                      key={item.date}
-                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 border transition ${
-                        item.date === selectedDate
-                          ? "bg-indigo-600/15 border-indigo-500/40"
-                          : "bg-gray-800/50 border-gray-800"
-                      }`}
+                      key={`${selectedDate}-${p.period}-${idx}`}
+                      className="flex items-center justify-between gap-3 p-4"
+                      style={{
+                        minHeight: "72px",
+                        borderRadius: "var(--radius-tile)",
+                        backgroundColor: isAbsent
+                          ? "var(--color-danger-surface)"
+                          : "var(--bg-card)",
+                        border: isAbsent
+                          ? "1px solid var(--color-danger-border)"
+                          : "none",
+                      }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDate(item.date)}
-                        className="flex-1 min-w-0 text-left"
-                      >
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-semibold text-white">
-                            {formatDateWithWeekday(item.date)}
-                          </span>
-                          <span className="text-[10px] font-mono text-gray-500">
-                            {item.date}
-                          </span>
-                          {item.isActiveOverlay ? (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/25">
-                              Active overlay
-                            </span>
-                          ) : (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400">
-                              On/before anchor
-                            </span>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p
+                          className="font-medium leading-snug truncate"
+                          style={{
+                            fontSize: "var(--text-row)",
+                            color: "var(--text-main)",
+                          }}
+                        >
+                          {periodPrefix} ·{" "}
+                          {formatSubjectDisplayName(
+                            subj?.name ?? p.subjectId
                           )}
-                        </div>
-                        <p className="text-[11px] text-gray-400 mt-0.5 truncate">
-                          {parts.join(" · ") || "Logged"}
                         </p>
-                      </button>
+                        <p
+                          className="tabular-nums"
+                          style={{
+                            fontSize: "var(--text-secondary-size)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {p.hours}h
+                        </p>
+                      </div>
 
                       <button
                         type="button"
-                        aria-label={`Delete logs for ${item.date}`}
-                        disabled={dailySaving}
-                        onClick={() => handleClearDayLogs(item.date)}
-                        className="p-1.5 rounded-lg text-gray-500 hover:text-rose-400 hover:bg-gray-800 transition shrink-0"
+                        onClick={() => setStatusPickerIdx(idx)}
+                        className="inline-flex items-center justify-center gap-1 px-4 rounded-full text-[14px] font-semibold whitespace-nowrap shrink-0 transition-opacity active:opacity-80"
+                        style={{
+                          minHeight: "44px",
+                          minWidth: "96px",
+                          backgroundColor: meta.bg,
+                          color: meta.color,
+                        }}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{meta.label}</span>
+                        <ChevronDown size={15} strokeWidth={1.75} />
                       </button>
                     </li>
                   );
@@ -877,34 +822,70 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
               </ul>
             )}
           </section>
+
+          {/* Primary Button: Save day log */}
+          {scheduledPeriods.length > 0 && (
+            <button
+              type="button"
+              disabled={dailySaving}
+              onClick={handleSaveDayLog}
+              className="w-full rounded-full text-[16px] font-bold transition-opacity active:opacity-85 disabled:opacity-50"
+              style={{
+                minHeight: "54px",
+                backgroundColor: "var(--accent-lime)",
+                color: "var(--text-on-lime)",
+              }}
+            >
+              {dailySaving
+                ? "Saving…"
+                : dailySavedFeedback
+                ? "Day log saved"
+                : "Save day log"}
+            </button>
+          )}
         </div>
       )}
 
       {/* ====================================================================
-          SUB-TAB 2: WEEKLY TIMETABLE EDITOR
+          WEEKLY TIMETABLE EDITOR
       ==================================================================== */}
       {subTab === "timetable" && (
-        <div className="space-y-4">
-          {/* Mon-Sat Day Selector */}
+        <div className="space-y-6">
+          {/* Mon-Sat pill switcher */}
           <div className="grid grid-cols-6 gap-1.5">
             {ALL_WEEKDAYS.map((wd) => {
               const active = selectedWeekday === wd;
-              const hrs = (timetable[wd] ?? []).reduce((s, p) => s + p.hours, 0);
+              const hrs = (timetable[wd] ?? []).reduce(
+                (s, p) => s + p.hours,
+                0
+              );
               return (
                 <button
                   key={wd}
                   type="button"
                   onClick={() => setSelectedWeekday(wd)}
-                  className={`py-2 px-1 rounded-xl border text-center transition ${
-                    active
-                      ? "bg-indigo-600 text-white border-indigo-400"
-                      : "bg-gray-900 text-gray-300 border-gray-800 hover:border-gray-700"
-                  }`}
+                  className="flex flex-col items-center justify-center py-2 rounded-2xl transition-colors"
+                  style={{
+                    minHeight: "52px",
+                    backgroundColor: active
+                      ? "var(--text-main)"
+                      : "var(--bg-card)",
+                    color: active ? "var(--bg-canvas)" : "var(--text-main)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
                 >
-                  <span className="block text-xs font-bold">
+                  <span className="text-[13px] font-semibold">
                     {WEEKDAY_SHORT_LABELS[wd]}
                   </span>
-                  <span className="block text-[10px] opacity-75 tabular-nums">
+                  <span
+                    className="text-[11px] tabular-nums"
+                    style={{
+                      color: active
+                        ? "var(--bg-canvas)"
+                        : "var(--text-secondary)",
+                      opacity: active ? 0.8 : 1,
+                    }}
+                  >
                     {hrs}h
                   </span>
                 </button>
@@ -912,57 +893,80 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
             })}
           </div>
 
-          {/* Timetable Period Rows */}
-          <section className="bg-gray-900 border border-gray-800/80 rounded-2xl p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-300">
-                  {WEEKDAY_SHORT_LABELS[selectedWeekday]} Schedule
-                </h3>
-                <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 tabular-nums">
-                  <Clock className="w-3 h-3" />
-                  {draftPeriods.reduce((s, p) => s + p.hours, 0)}h total
-                </span>
-              </div>
-
-              {ttDirty && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  Unsaved
-                </span>
-              )}
-              {ttSavedBanner && !ttDirty && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  Saved
-                </span>
-              )}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2
+                className="font-bold tracking-tight"
+                style={{
+                  fontSize: "var(--text-heading)",
+                  color: "var(--text-main)",
+                }}
+              >
+                {WEEKDAY_SHORT_LABELS[selectedWeekday]} classes
+              </h2>
+              <span
+                className="text-[13px] tabular-nums"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {draftPeriods.reduce((s, p) => s + p.hours, 0)}h total
+                {ttDirty ? " · Unsaved" : ""}
+              </span>
             </div>
 
             {draftPeriods.length === 0 ? (
-              <p className="text-xs text-gray-500 py-4 text-center bg-gray-950/50 rounded-xl border border-dashed border-gray-800">
-                No periods set for {WEEKDAY_SHORT_LABELS[selectedWeekday]}.
-              </p>
+              <div
+                className="p-6 text-center"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  border: "1px solid var(--border-hairline)",
+                  borderRadius: "var(--radius-tile)",
+                }}
+              >
+                <p
+                  className="text-[14px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  No periods configured for{" "}
+                  {WEEKDAY_SHORT_LABELS[selectedWeekday]}.
+                </p>
+              </div>
             ) : (
-              <div className="space-y-2">
+              <ul className="space-y-2">
                 {draftPeriods.map((p, idx) => (
-                  <div
-                    key={`${selectedWeekday}-period-${idx}`}
-                    className="bg-gray-800/70 border border-gray-800 rounded-xl p-2.5 space-y-2"
+                  <li
+                    key={`${selectedWeekday}-${idx}`}
+                    className="p-4 space-y-2.5"
+                    style={{
+                      backgroundColor: "var(--bg-card)",
+                      border: "1px solid var(--border-hairline)",
+                      borderRadius: "var(--radius-tile)",
+                    }}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-indigo-300 w-6 shrink-0">
+                      <span
+                        className="text-[14px] font-semibold tabular-nums w-7 shrink-0"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
                         P{idx + 1}
                       </span>
 
                       <select
                         aria-label={`Period ${idx + 1} subject`}
                         value={resolveSubject(p.subjectId)?.id ?? p.subjectId}
-                        onChange={(e) => handleSubjectChange(idx, e.target.value)}
-                        className="flex-1 min-w-0 bg-gray-900 border border-gray-700 text-xs text-white rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        onChange={(e) =>
+                          handleSubjectChange(idx, e.target.value)
+                        }
+                        className="flex-1 min-w-0 rounded-xl px-3 text-[14px] font-medium focus:outline-none"
+                        style={{
+                          minHeight: "44px",
+                          backgroundColor: "var(--bg-raised)",
+                          border: "1px solid var(--border-hairline)",
+                          color: "var(--text-main)",
+                        }}
                       >
                         {subjects.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.slotLetter ? `[${s.slotLetter}] ` : ""}
-                            {s.code} — {s.name}
+                            {formatSubjectDisplayName(s.name)} ({s.code})
                           </option>
                         ))}
                       </select>
@@ -971,9 +975,18 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
                         aria-label={`Period ${idx + 1} hours`}
                         value={p.hours}
                         onChange={(e) =>
-                          handleHoursChange(idx, parseInt(e.target.value, 10) || 1)
+                          handleHoursChange(
+                            idx,
+                            parseInt(e.target.value, 10) || 1
+                          )
                         }
-                        className="w-16 shrink-0 bg-gray-900 border border-gray-700 text-xs text-white rounded-lg px-1.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        className="w-16 rounded-xl px-2 text-[14px] font-semibold tabular-nums focus:outline-none"
+                        style={{
+                          minHeight: "44px",
+                          backgroundColor: "var(--bg-raised)",
+                          border: "1px solid var(--border-hairline)",
+                          color: "var(--text-main)",
+                        }}
                       >
                         {HOUR_OPTIONS.map((h) => (
                           <option key={h} value={h}>
@@ -986,60 +999,369 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
                     <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"
-                        aria-label={`Move period ${idx + 1} up`}
+                        aria-label="Move period up"
                         disabled={idx === 0}
                         onClick={() => handleMovePeriod(idx, -1)}
-                        className="p-1.5 rounded-lg bg-gray-900/70 hover:bg-gray-700 disabled:opacity-30 text-gray-300 transition"
+                        className="flex items-center justify-center rounded-full disabled:opacity-30"
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          backgroundColor: "var(--bg-raised)",
+                          color: "var(--text-main)",
+                        }}
                       >
-                        <ArrowUp className="w-3.5 h-3.5" />
+                        <ArrowUp size={15} strokeWidth={1.75} />
                       </button>
                       <button
                         type="button"
-                        aria-label={`Move period ${idx + 1} down`}
+                        aria-label="Move period down"
                         disabled={idx === draftPeriods.length - 1}
                         onClick={() => handleMovePeriod(idx, 1)}
-                        className="p-1.5 rounded-lg bg-gray-900/70 hover:bg-gray-700 disabled:opacity-30 text-gray-300 transition"
+                        className="flex items-center justify-center rounded-full disabled:opacity-30"
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          backgroundColor: "var(--bg-raised)",
+                          color: "var(--text-main)",
+                        }}
                       >
-                        <ArrowDown className="w-3.5 h-3.5" />
+                        <ArrowDown size={15} strokeWidth={1.75} />
                       </button>
                       <button
                         type="button"
-                        aria-label={`Delete period ${idx + 1}`}
+                        aria-label="Remove period"
                         onClick={() => handleDeletePeriod(idx)}
-                        className="p-1.5 rounded-lg bg-gray-900/70 hover:bg-rose-950/70 text-gray-400 hover:text-rose-300 transition"
+                        className="flex items-center justify-center rounded-full"
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          backgroundColor: "var(--bg-raised)",
+                          color: "var(--color-danger)",
+                        }}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 size={15} strokeWidth={1.75} />
                       </button>
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
 
-            <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              disabled={subjects.length === 0}
+              onClick={handleAddPeriod}
+              className="w-full flex items-center justify-center gap-2 rounded-full text-[15px] font-semibold"
+              style={{
+                minHeight: "48px",
+                backgroundColor: "transparent",
+                border: "1px solid var(--border-strong)",
+                color: "var(--text-main)",
+              }}
+            >
+              <Plus size={18} strokeWidth={1.75} />
+              Add period
+            </button>
+          </section>
+
+          <button
+            type="button"
+            disabled={ttSaving}
+            onClick={handleSaveTimetable}
+            className="w-full rounded-full text-[16px] font-bold transition-opacity active:opacity-85 disabled:opacity-50"
+            style={{
+              minHeight: "54px",
+              backgroundColor: "var(--accent-lime)",
+              color: "var(--text-on-lime)",
+            }}
+          >
+            {ttSaving
+              ? "Saving…"
+              : ttSavedFeedback
+              ? "Timetable saved"
+              : "Save timetable"}
+          </button>
+        </div>
+      )}
+
+      {/* ====================================================================
+          STATUS PICKER SHEET (for Period status pill)
+      ==================================================================== */}
+      {statusPickerIdx !== null && scheduledPeriods[statusPickerIdx] && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
+          style={{ backgroundColor: "var(--bg-backdrop)" }}
+          onClick={() => setStatusPickerIdx(null)}
+        >
+          <div
+            className="w-full max-w-[440px] p-6 space-y-4"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: "1px solid var(--border-hairline)",
+              borderRadius: "var(--radius-hero)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p
+                  className="text-[13px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Period {scheduledPeriods[statusPickerIdx]!.period} ·{" "}
+                  {scheduledPeriods[statusPickerIdx]!.hours}h
+                </p>
+                <h3
+                  className="font-bold truncate"
+                  style={{
+                    fontSize: "var(--text-heading)",
+                    color: "var(--text-main)",
+                  }}
+                >
+                  {formatSubjectDisplayName(
+                    resolveSubject(
+                      scheduledPeriods[statusPickerIdx]!.subjectId
+                    )?.name ?? scheduledPeriods[statusPickerIdx]!.subjectId
+                  )}
+                </h3>
+              </div>
               <button
                 type="button"
-                disabled={subjects.length === 0}
-                onClick={handleAddPeriod}
-                className="flex-1 py-2.5 px-3 rounded-xl border border-dashed border-gray-700 hover:border-indigo-500 text-xs font-semibold text-gray-200 hover:text-indigo-300 transition flex items-center justify-center gap-1"
+                aria-label="Close status picker"
+                onClick={() => setStatusPickerIdx(null)}
+                className="flex items-center justify-center rounded-full shrink-0"
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  backgroundColor: "var(--bg-raised)",
+                  color: "var(--text-main)",
+                }}
               >
-                <Plus className="w-3.5 h-3.5" />
-                Add Period
-              </button>
-              <button
-                type="button"
-                disabled={ttSaving}
-                onClick={handleSaveTimetable}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-semibold text-white transition flex items-center justify-center gap-1.5"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {ttSaving ? "Saving…" : "Save Timetable"}
+                <X size={18} strokeWidth={1.75} />
               </button>
             </div>
-          </section>
+
+            <div className="space-y-2">
+              {STATUS_PICKER_OPTIONS.map((opt) => {
+                const selected =
+                  (draftStatuses[statusPickerIdx] ?? "present") === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setDraftStatuses((prev) => ({
+                        ...prev,
+                        [statusPickerIdx]: opt.value,
+                      }));
+                      setDailySavedFeedback(false);
+                      setStatusPickerIdx(null);
+                    }}
+                    className="w-full flex items-center justify-between px-4 py-3 rounded-2xl text-left transition-opacity active:opacity-80"
+                    style={{
+                      minHeight: "56px",
+                      backgroundColor: selected
+                        ? "var(--bg-raised)"
+                        : "transparent",
+                      border: "1px solid var(--border-hairline)",
+                    }}
+                  >
+                    <div>
+                      <p
+                        className="text-[16px] font-medium"
+                        style={{
+                          color:
+                            opt.value === "absent"
+                              ? "var(--color-danger)"
+                              : "var(--text-main)",
+                        }}
+                      >
+                        {opt.label}
+                      </p>
+                      <p
+                        className="text-[13px]"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {opt.desc}
+                      </p>
+                    </div>
+                    {selected && (
+                      <Check
+                        size={18}
+                        strokeWidth={1.75}
+                        style={{ color: "var(--text-main)" }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          HOLIDAY OVERRIDE SHEET
+      ==================================================================== */}
+      {holidaySheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
+          style={{ backgroundColor: "var(--bg-backdrop)" }}
+          onClick={() => setHolidaySheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-[440px] p-6 space-y-4"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: "1px solid var(--border-hairline)",
+              borderRadius: "var(--radius-hero)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3
+                className="font-bold"
+                style={{ fontSize: "var(--text-heading)" }}
+              >
+                {activeOverride?.kind === "holiday"
+                  ? "Holiday active"
+                  : "Mark as holiday"}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setHolidaySheetOpen(false)}
+                className="flex items-center justify-center rounded-full"
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  backgroundColor: "var(--bg-raised)",
+                }}
+              >
+                <X size={18} strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <p
+              className="text-[13px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {formatDateWithWeekday(selectedDate)}
+            </p>
+
+            {activeOverride?.kind !== "holiday" && (
+              <input
+                type="text"
+                placeholder="Reason (e.g. Rain holiday, Strike)"
+                value={holidayReason}
+                onChange={(e) => setHolidayReason(e.target.value)}
+                className="w-full rounded-2xl px-4 text-[15px] focus:outline-none"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
+              />
+            )}
+
+            <button
+              type="button"
+              disabled={dailySaving}
+              onClick={handleToggleHolidayConfirm}
+              className="w-full rounded-full text-[16px] font-bold"
+              style={{
+                minHeight: "52px",
+                backgroundColor: "var(--accent-lime)",
+                color: "var(--text-on-lime)",
+              }}
+            >
+              {activeOverride?.kind === "holiday"
+                ? "Remove holiday override"
+                : "Confirm holiday"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          CLONE WEEKDAY SHEET
+      ==================================================================== */}
+      {cloneSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
+          style={{ backgroundColor: "var(--bg-backdrop)" }}
+          onClick={() => setCloneSheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-[440px] p-6 space-y-4"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: "1px solid var(--border-hairline)",
+              borderRadius: "var(--radius-hero)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3
+                  className="font-bold"
+                  style={{ fontSize: "var(--text-heading)" }}
+                >
+                  Clone weekday timetable
+                </h3>
+                <p
+                  className="text-[13px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Apply another weekday’s schedule to{" "}
+                  {formatDateWithWeekday(selectedDate)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setCloneSheetOpen(false)}
+                className="flex items-center justify-center rounded-full"
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  backgroundColor: "var(--bg-raised)",
+                }}
+              >
+                <X size={18} strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-2">
+              {CLONE_WEEKDAYS.map((wd) => {
+                const active =
+                  activeOverride?.kind === "follow_weekday" &&
+                  activeOverride.weekday === wd;
+                return (
+                  <button
+                    key={wd}
+                    type="button"
+                    disabled={dailySaving}
+                    onClick={() => handleCloneWeekday(wd)}
+                    className="rounded-2xl text-[14px] font-semibold"
+                    style={{
+                      minHeight: "48px",
+                      backgroundColor: active
+                        ? "var(--accent-lime)"
+                        : "var(--bg-raised)",
+                      color: active ? "var(--text-on-lime)" : "var(--text-main)",
+                      border: "1px solid var(--border-hairline)",
+                    }}
+                  >
+                    {WEEKDAY_SHORT_LABELS[wd]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
     </div>
   );
 }
-
