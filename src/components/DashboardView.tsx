@@ -534,16 +534,14 @@ export function DashboardView({
             </div>
 
             <div
-              className="divide-y"
               style={{
                 backgroundColor: "var(--bg-raised)",
                 borderRadius: "var(--radius-tile)",
-                borderColor: "var(--divider-inset)",
               }}
             >
               <div
                 className="flex items-center justify-between px-4"
-                style={{ minHeight: "52px" }}
+                style={{ minHeight: "56px" }}
               >
                 <span
                   className="text-[14px]"
@@ -556,62 +554,23 @@ export function DashboardView({
                 </span>
               </div>
               <div
+                className="mx-4"
+                style={{ borderTop: "1px solid var(--divider-inset)" }}
+              />
+              <div
                 className="flex items-center justify-between px-4"
-                style={{
-                  minHeight: "52px",
-                  borderTop: "1px solid var(--divider-inset)",
-                }}
+                style={{ minHeight: "56px" }}
               >
                 <span
                   className="text-[14px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  ETLAB anchor
+                  Credit-wise
                 </span>
-                <span className="text-[14px] font-medium tabular-nums">
-                  {selectedSubject.anchorAttended} / {selectedSubject.anchorTotal}{" "}
-                  as of {formatDateWithWeekday(selectedSubject.asOfDate)}
+                <span className="text-[16px] font-medium tabular-nums">
+                  {selectedSubject.creditWise ?? "—"}
                 </span>
               </div>
-              {selectedSubject.overlayTotal > 0 && (
-                <div
-                  className="flex items-center justify-between px-4"
-                  style={{
-                    minHeight: "52px",
-                    borderTop: "1px solid var(--divider-inset)",
-                  }}
-                >
-                  <span
-                    className="text-[14px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Local log overlay
-                  </span>
-                  <span className="text-[14px] font-medium tabular-nums">
-                    +{selectedSubject.overlayAttended} / +
-                    {selectedSubject.overlayTotal} hrs
-                  </span>
-                </div>
-              )}
-              {selectedSubject.creditWise && (
-                <div
-                  className="flex items-center justify-between px-4"
-                  style={{
-                    minHeight: "52px",
-                    borderTop: "1px solid var(--divider-inset)",
-                  }}
-                >
-                  <span
-                    className="text-[14px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Credit-wise
-                  </span>
-                  <span className="text-[14px] font-medium tabular-nums">
-                    {selectedSubject.creditWise}
-                  </span>
-                </div>
-              )}
             </div>
           </div>
         </div>

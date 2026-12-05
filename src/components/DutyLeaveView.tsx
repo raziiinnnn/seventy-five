@@ -1,8 +1,9 @@
 /**
- * DutyLeaveView — Duty Leave Vault matching docs/ui-reference/duty-leave.png.
+ * DutyLeaveView — Duty Leave Vault matching docs/ui-reference/duty-leave.png,
+ * with full "Certificate" terminology and event-based multi-subject submission.
  */
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   CheckCircle2,
   X,
@@ -17,13 +18,21 @@ import {
   usePendingDLs,
   useDLRecords,
   useDailyLogs,
+  useTimetableRows,
+  timetableRowsToEngineFormat,
+  useCalendarOverrides,
 } from "@/hooks/useAttendanceStore";
 import {
-  createDLRecord,
+  createEventDLRecords,
   updateDLRecordStatus,
   deleteDLRecord,
 } from "@/db/dlActions";
 import { projectWithDL, overallOf } from "@/engine/attendance";
+import {
+  expandDateRange,
+  collectScheduledSlotsForDates,
+  aggregateHoursBySubject,
+} from "@/engine/dlSchedule";
 import type { DLRecordRow } from "@/db/database";
 import type { DLStatus } from "@/engine/types2";
 import type { PendingDL } from "@/engine/types";
@@ -59,6 +68,17 @@ function formatShortDayMonth(dateStr: string): string {
   return `${day} ${MONTH_SHORT[monthIdx] ?? dateStr.slice(5, 7)}`;
 }
 
+function formatClaimDates(dates: string[]): string {
+  if (dates.length === 0) return "";
+  if (dates.length === 1) return formatShortDayMonth(dates[0]!);
+  if (dates.length === 2) {
+    return `${formatShortDayMonth(dates[0]!)}, ${formatShortDayMonth(dates[1]!)}`;
+  }
+  return `${formatShortDayMonth(dates[0]!)} – ${formatShortDayMonth(
+    dates[dates.length - 1]!
+  )}`;
+}
+
 const STAGE_INDEX: Record<DLStatus, number> = {
   logged: 1,
   certificate_received: 2,
@@ -69,7 +89,7 @@ const STAGE_INDEX: Record<DLStatus, number> = {
 
 const LIFECYCLE_OPTIONS: Array<{ status: DLStatus; label: string }> = [
   { status: "logged", label: "Logged" },
-  { status: "certificate_received", label: "Cert received" },
+  { status: "certificate_received", label: "Certificate received" },
   { status: "applied", label: "Applied" },
   { status: "reflected", label: "Reflected" },
 ];
@@ -79,16 +99,24 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
   const pendingDLs = usePendingDLs();
   const allDLRecords = useDLRecords();
   const dailyLogs = useDailyLogs();
+  const timetableRows = useTimetableRows();
+  const timetable = useMemo(
+    () => (timetableRows ? timetableRowsToEngineFormat(timetableRows) : undefined),
+    [timetableRows]
+  );
+  const overrides = useCalendarOverrides();
 
   const [pendingOnlyFilter, setPendingOnlyFilter] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<DLRecordRow | null>(null);
 
-  // Add Claim Form state
+  // Multi-subject Event Form state
   const [eventName, setEventName] = useState("");
-  const [subjectId, setSubjectId] = useState("");
-  const [hours, setHours] = useState(1);
-  const [selectedDate, setSelectedDate] = useState(todayDate);
+  const [startDate, setStartDate] = useState(todayDate);
+  const [isMultiDay, setIsMultiDay] = useState(false);
+  const [endDate, setEndDate] = useState(todayDate);
+  const [selectedSlotKeys, setSelectedSlotKeys] = useState<string[]>([]);
+  const [subjectHours, setSubjectHours] = useState<Record<string, number>>({});
   const [status, setStatus] = useState<DLStatus>("logged");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -117,6 +145,66 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
     }
     return Array.from(dates).sort().reverse();
   }, [dailyLogs]);
+
+  // Expand date(s) & collect scheduled periods when adding a DL event
+  const activeDates = useMemo(
+    () => expandDateRange(startDate, isMultiDay ? endDate : undefined),
+    [startDate, isMultiDay, endDate]
+  );
+
+  const scheduledSlots = useMemo(() => {
+    if (!subjects || !timetable || !overrides) return [];
+    return collectScheduledSlotsForDates(
+      activeDates,
+      timetable,
+      overrides,
+      subjects
+    );
+  }, [activeDates, timetable, overrides, subjects]);
+
+  // Auto-load scheduled periods & per-subject hours whenever modal opens or date range changes
+  useEffect(() => {
+    if (!addModalOpen) return;
+    const allKeys = scheduledSlots.map((s) => s.key);
+    setSelectedSlotKeys(allKeys);
+    setSubjectHours(aggregateHoursBySubject(scheduledSlots));
+  }, [addModalOpen, scheduledSlots]);
+
+  function toggleSlot(key: string) {
+    const isCurrentlySelected = selectedSlotKeys.includes(key);
+    const nextKeys = isCurrentlySelected
+      ? selectedSlotKeys.filter((k) => k !== key)
+      : [...selectedSlotKeys, key];
+    setSelectedSlotKeys(nextKeys);
+
+    const nextKeySet = new Set(nextKeys);
+    const selectedSlots = scheduledSlots.filter((s) => nextKeySet.has(s.key));
+    setSubjectHours(aggregateHoursBySubject(selectedSlots));
+  }
+
+  function toggleSubjectIncluded(subjectId: string, defaultHours: number) {
+    setSubjectHours((prev) => {
+      const curr = prev[subjectId] ?? 0;
+      if (curr > 0) {
+        const next = { ...prev };
+        delete next[subjectId];
+        return next;
+      }
+      return { ...prev, [subjectId]: Math.max(1, defaultHours) };
+    });
+  }
+
+  function stepSubjectHours(subjectId: string, delta: number) {
+    setSubjectHours((prev) => {
+      const nextVal = Math.max(0, Math.min(24, (prev[subjectId] ?? 0) + delta));
+      if (nextVal === 0) {
+        const next = { ...prev };
+        delete next[subjectId];
+        return next;
+      }
+      return { ...prev, [subjectId]: nextVal };
+    });
+  }
 
   const { totalPendingHours, dlProjection } = useMemo(() => {
     if (!subjects || !pendingDLs || pendingDLs.length === 0) {
@@ -152,35 +240,45 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
     }
   }, [subjects, pendingDLs]);
 
-  async function handleCreateDL(e: React.FormEvent) {
+  function openAddModal() {
+    setEventName("");
+    setStartDate(todayDate);
+    setEndDate(todayDate);
+    setIsMultiDay(false);
+    setStatus("logged");
+    setFormError(null);
+    setAddModalOpen(true);
+  }
+
+  async function handleCreateEventDL(e: React.FormEvent) {
     e.preventDefault();
     if (!eventName.trim()) {
       setFormError("Enter an event or activity name.");
       return;
     }
-    const targetSubjectId = subjectId || subjects?.[0]?.id;
-    if (!targetSubjectId) {
-      setFormError("Select a subject.");
+
+    const items = Object.entries(subjectHours)
+      .filter(([, hrs]) => hrs > 0)
+      .map(([sid, hrs]) => ({ subjectId: sid, hours: hrs }));
+
+    if (items.length === 0) {
+      setFormError("Select at least one subject and hours.");
       return;
     }
 
     setSubmitting(true);
     setFormError(null);
     try {
-      await createDLRecord({
+      await createEventDLRecords({
         eventName: eventName.trim(),
-        subjectId: targetSubjectId,
-        hours,
-        logDates: [selectedDate],
+        logDates: activeDates,
+        items,
         status,
       });
-      setEventName("");
-      setHours(1);
-      setStatus("logged");
       setAddModalOpen(false);
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : "Could not save duty leave claim."
+        err instanceof Error ? err.message : "Could not save duty leave."
       );
     } finally {
       setSubmitting(false);
@@ -230,6 +328,14 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
     pendingOnlyFilter ? r.status !== "reflected" : true
   );
 
+  const selectedSubjectEntries = Object.entries(subjectHours).filter(
+    ([, hrs]) => hrs > 0
+  );
+  const totalSelectedEventHours = selectedSubjectEntries.reduce(
+    (sum, [, hrs]) => sum + hrs,
+    0
+  );
+
   return (
     <div className="space-y-6 pb-20">
       {/* Header */}
@@ -256,7 +362,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
             {
               label: "Add duty leave",
               Icon: Plus,
-              onClick: () => setAddModalOpen(true),
+              onClick: openAddModal,
             },
           ]}
         />
@@ -354,10 +460,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
               const subjLabel = formatSubjectDisplayName(
                 subj?.name ?? record.subjectId
               );
-              const dateLabel =
-                record.logDates.length > 0
-                  ? record.logDates.map(formatShortDayMonth).join(", ")
-                  : "";
+              const dateLabel = formatClaimDates(record.logDates);
               const filledStages = STAGE_INDEX[record.status];
 
               return (
@@ -423,7 +526,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                       ))}
                     </div>
 
-                    {/* Single active stage label */}
+                    {/* Single active stage label (always full word "Certificate") */}
                     {record.status === "reflected" ? (
                       <div
                         className="flex items-center gap-1.5"
@@ -461,7 +564,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                           color: "var(--text-secondary)",
                         }}
                       >
-                        Cert · certificate received
+                        Certificate · ready to apply
                       </p>
                     ) : (
                       <p
@@ -489,7 +592,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
         <div className="max-w-[468px] mx-auto">
           <button
             type="button"
-            onClick={() => setAddModalOpen(true)}
+            onClick={openAddModal}
             className="pointer-events-auto w-full rounded-full text-[16px] font-bold transition-opacity active:opacity-85"
             style={{
               minHeight: "54px",
@@ -604,16 +707,16 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
       )}
 
       {/* ====================================================================
-          ADD DUTY LEAVE MODAL
+          EVENT-BASED MULTI-SUBJECT ADD DUTY LEAVE MODAL
       ==================================================================== */}
       {addModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           style={{ backgroundColor: "var(--bg-backdrop)" }}
           onClick={() => setAddModalOpen(false)}
         >
           <div
-            className="w-full max-w-[440px] max-h-[88dvh] overflow-y-auto p-6 space-y-4"
+            className="w-full sm:max-w-[460px] max-h-[90dvh] flex flex-col overflow-hidden"
             style={{
               backgroundColor: "var(--bg-card)",
               border: "1px solid var(--border-hairline)",
@@ -621,10 +724,14 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
+            {/* Header */}
+            <div
+              className="flex items-center justify-between px-5 py-4 shrink-0"
+              style={{ borderBottom: "1px solid var(--divider-inset)" }}
+            >
               <h3
                 className="font-bold"
-                style={{ fontSize: "var(--text-heading)" }}
+                style={{ fontSize: "var(--text-heading)", color: "var(--text-main)" }}
               >
                 Add duty leave
               </h3>
@@ -643,12 +750,16 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
               </button>
             </div>
 
-            <form onSubmit={handleCreateDL} className="space-y-4">
+            <form
+              onSubmit={handleCreateEventDL}
+              className="flex-1 overflow-y-auto p-5 space-y-5"
+            >
               {formError && (
                 <p
-                  className="text-[13px] font-medium px-3 py-2 rounded-xl"
+                  className="text-[13px] font-medium px-3.5 py-2.5 rounded-2xl"
                   style={{
                     backgroundColor: "var(--color-danger-surface)",
+                    border: "1px solid var(--color-danger-border)",
                     color: "var(--color-danger)",
                   }}
                 >
@@ -656,6 +767,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                 </p>
               )}
 
+              {/* Event Name */}
               <div className="space-y-1.5">
                 <label
                   className="block text-[13px] font-medium"
@@ -678,87 +790,54 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label
-                  className="block text-[13px] font-medium"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  Subject
-                </label>
-                <select
-                  value={subjectId || subjects[0]?.id}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSubjectId(nextId);
-                    const s = resolveSubject(nextId);
-                    if (s) setHours(Math.max(1, s.hoursPerSession));
-                  }}
-                  className="w-full rounded-2xl px-4 text-[15px] focus:outline-none"
-                  style={{
-                    minHeight: "48px",
-                    backgroundColor: "var(--bg-raised)",
-                    border: "1px solid var(--border-hairline)",
-                    color: "var(--text-main)",
-                  }}
-                >
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {formatSubjectDisplayName(s.name)} ({s.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+              {/* Date / Date Range */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
                   <label
-                    className="block text-[13px] font-medium"
+                    className="text-[13px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    Hours
+                    {isMultiDay ? "Event dates" : "Event date"}
                   </label>
-                  <div
-                    className="flex items-center justify-between px-2 rounded-2xl"
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !isMultiDay;
+                      setIsMultiDay(next);
+                      if (next && endDate < startDate) setEndDate(startDate);
+                    }}
+                    className="text-[13px] font-semibold px-3 py-1 rounded-full transition-colors"
                     style={{
-                      minHeight: "48px",
-                      backgroundColor: "var(--bg-raised)",
-                      border: "1px solid var(--border-hairline)",
+                      backgroundColor: isMultiDay
+                        ? "var(--calendar-selected-bg)"
+                        : "var(--bg-raised)",
+                      color: isMultiDay
+                        ? "var(--calendar-selected-text)"
+                        : "var(--text-secondary)",
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setHours((h) => Math.max(1, h - 1))}
-                      className="flex items-center justify-center rounded-full"
-                      style={{ width: "36px", height: "36px" }}
-                    >
-                      <Minus size={15} strokeWidth={1.75} />
-                    </button>
-                    <span className="text-[16px] font-semibold tabular-nums">
-                      {hours}h
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setHours((h) => Math.min(6, h + 1))}
-                      className="flex items-center justify-center rounded-full"
-                      style={{ width: "36px", height: "36px" }}
-                    >
-                      <Plus size={15} strokeWidth={1.75} />
-                    </button>
-                  </div>
+                    {isMultiDay ? "Date range" : "Multi-day"}
+                  </button>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label
-                    className="block text-[13px] font-medium"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Date
-                  </label>
+                <div
+                  className={`grid gap-2 ${
+                    isMultiDay ? "grid-cols-2" : "grid-cols-1"
+                  }`}
+                >
                   <input
                     type="date"
-                    value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
-                    className="w-full rounded-2xl px-3 text-[14px] focus:outline-none"
+                    aria-label="Start date"
+                    value={startDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                        setStartDate(val);
+                        if (endDate < val) setEndDate(val);
+                      }
+                    }}
+                    className="w-full rounded-2xl px-3.5 text-[14px] tabular-nums focus:outline-none"
                     style={{
                       minHeight: "48px",
                       backgroundColor: "var(--bg-raised)",
@@ -766,40 +845,266 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                       color: "var(--text-main)",
                     }}
                   />
+
+                  {isMultiDay && (
+                    <input
+                      type="date"
+                      aria-label="End date"
+                      min={startDate}
+                      value={endDate}
+                      onChange={(e) => {
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+                          setEndDate(e.target.value);
+                        }
+                      }}
+                      className="w-full rounded-2xl px-3.5 text-[14px] tabular-nums focus:outline-none"
+                      style={{
+                        minHeight: "48px",
+                        backgroundColor: "var(--bg-raised)",
+                        border: "1px solid var(--border-hairline)",
+                        color: "var(--text-main)",
+                      }}
+                    />
+                  )}
                 </div>
+
+                {loggedDLDates.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    <span
+                      className="text-[13px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      From DL logs:
+                    </span>
+                    {loggedDLDates.slice(0, 3).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => {
+                          setStartDate(d);
+                          setEndDate(d);
+                          setIsMultiDay(false);
+                        }}
+                        className="px-3 py-1 rounded-full text-[13px] font-medium"
+                        style={{
+                          backgroundColor:
+                            startDate === d && !isMultiDay
+                              ? "var(--calendar-selected-bg)"
+                              : "var(--bg-raised)",
+                          color:
+                            startDate === d && !isMultiDay
+                              ? "var(--calendar-selected-text)"
+                              : "var(--text-secondary)",
+                        }}
+                      >
+                        {formatShortDayMonth(d)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {loggedDLDates.length > 0 && (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span
-                    className="text-[13px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    From DL logs:
-                  </span>
-                  {loggedDLDates.slice(0, 3).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setSelectedDate(d)}
-                      className="px-3 py-1 rounded-full text-[13px] font-medium"
-                      style={{
-                        backgroundColor:
-                          selectedDate === d
-                            ? "var(--text-main)"
-                            : "var(--bg-raised)",
-                        color:
-                          selectedDate === d
-                            ? "var(--bg-canvas)"
-                            : "var(--text-secondary)",
-                      }}
+              {/* Scheduled Periods on Selected Date(s) */}
+              {scheduledSlots.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="text-[13px] font-medium"
+                      style={{ color: "var(--text-secondary)" }}
                     >
-                      {formatShortDayMonth(d)}
+                      Scheduled classes ({scheduledSlots.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedSlotKeys.length === scheduledSlots.length) {
+                          setSelectedSlotKeys([]);
+                          setSubjectHours({});
+                        } else {
+                          setSelectedSlotKeys(scheduledSlots.map((s) => s.key));
+                          setSubjectHours(aggregateHoursBySubject(scheduledSlots));
+                        }
+                      }}
+                      className="text-[13px] font-semibold"
+                      style={{ color: "var(--text-main)" }}
+                    >
+                      {selectedSlotKeys.length === scheduledSlots.length
+                        ? "Clear all"
+                        : "Select all"}
                     </button>
-                  ))}
+                  </div>
+
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                    {scheduledSlots.map((slot) => {
+                      const checked = selectedSlotKeys.includes(slot.key);
+                      const subj = resolveSubject(slot.subjectId);
+                      const cleanName = formatSubjectDisplayName(
+                        subj?.name ?? slot.subjectId
+                      );
+
+                      return (
+                        <button
+                          key={slot.key}
+                          type="button"
+                          onClick={() => toggleSlot(slot.key)}
+                          className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-left transition-colors"
+                          style={{
+                            minHeight: "44px",
+                            backgroundColor: checked
+                              ? "var(--bg-raised)"
+                              : "transparent",
+                            border: "1px solid var(--border-hairline)",
+                          }}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: checked
+                                  ? "var(--calendar-selected-bg)"
+                                  : "transparent",
+                                border: checked
+                                  ? "1px solid transparent"
+                                  : "1.5px solid var(--border-strong)",
+                                color: "var(--calendar-selected-text)",
+                              }}
+                            >
+                              {checked && <Check size={13} strokeWidth={2.25} />}
+                            </span>
+
+                            <span
+                              className="text-[14px] font-medium truncate"
+                              style={{ color: "var(--text-main)" }}
+                            >
+                              {isMultiDay
+                                ? `${formatShortDayMonth(slot.date)} · `
+                                : ""}
+                              P{slot.period} · {cleanName}
+                            </span>
+                          </div>
+
+                          <span
+                            className="text-[13px] tabular-nums shrink-0"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {slot.hours}h
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
+              {/* Multi-Subject Checklist with Clean Names ONLY (no subject codes) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-[13px] font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Subjects &amp; hours
+                  </span>
+                  <span
+                    className="text-[13px] tabular-nums"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {selectedSubjectEntries.length}{" "}
+                    {selectedSubjectEntries.length === 1 ? "subject" : "subjects"}{" "}
+                    · {totalSelectedEventHours}h
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {subjects.map((s) => {
+                    const hrs = subjectHours[s.id] ?? 0;
+                    const active = hrs > 0;
+                    const cleanName = formatSubjectDisplayName(s.name);
+
+                    return (
+                      <div
+                        key={s.id}
+                        className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl"
+                        style={{
+                          minHeight: "50px",
+                          backgroundColor: active
+                            ? "var(--bg-raised)"
+                            : "transparent",
+                          border: "1px solid var(--border-hairline)",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleSubjectIncluded(s.id, s.hoursPerSession)
+                          }
+                          className="flex items-center gap-2.5 flex-1 min-w-0 text-left py-1"
+                        >
+                          <span
+                            className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                            style={{
+                              backgroundColor: active
+                                ? "var(--calendar-selected-bg)"
+                                : "transparent",
+                              border: active
+                                ? "1px solid transparent"
+                                : "1.5px solid var(--border-strong)",
+                              color: "var(--calendar-selected-text)",
+                            }}
+                          >
+                            {active && <Check size={13} strokeWidth={2.25} />}
+                          </span>
+
+                          <span
+                            className="text-[14px] font-medium truncate"
+                            style={{ color: "var(--text-main)" }}
+                          >
+                            {cleanName}
+                          </span>
+                        </button>
+
+                        {active && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Decrease hours for ${cleanName}`}
+                              onClick={() => stepSubjectHours(s.id, -1)}
+                              className="flex items-center justify-center rounded-full"
+                              style={{
+                                width: "36px",
+                                height: "36px",
+                                backgroundColor: "var(--bg-card)",
+                                color: "var(--text-main)",
+                              }}
+                            >
+                              <Minus size={14} strokeWidth={1.75} />
+                            </button>
+                            <span className="w-8 text-center text-[14px] font-semibold tabular-nums">
+                              {hrs}h
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Increase hours for ${cleanName}`}
+                              onClick={() => stepSubjectHours(s.id, 1)}
+                              className="flex items-center justify-center rounded-full"
+                              style={{
+                                width: "36px",
+                                height: "36px",
+                                backgroundColor: "var(--bg-card)",
+                                color: "var(--text-main)",
+                              }}
+                            >
+                              <Plus size={14} strokeWidth={1.75} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Initial Stage (full word "Certificate", sized cleanly for 390px) */}
               <div className="space-y-1.5">
                 <label
                   className="block text-[13px] font-medium"
@@ -811,7 +1116,7 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                   {(
                     [
                       { status: "logged", label: "Logged" },
-                      { status: "certificate_received", label: "Cert" },
+                      { status: "certificate_received", label: "Certificate" },
                       { status: "applied", label: "Applied" },
                     ] as const
                   ).map((opt) => {
@@ -821,14 +1126,14 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                         key={opt.status}
                         type="button"
                         onClick={() => setStatus(opt.status)}
-                        className="rounded-full text-[13px] font-semibold"
+                        className="rounded-full px-2 text-[13px] font-semibold whitespace-nowrap truncate"
                         style={{
-                          minHeight: "40px",
+                          minHeight: "42px",
                           backgroundColor: active
-                            ? "var(--text-main)"
+                            ? "var(--calendar-selected-bg)"
                             : "var(--bg-raised)",
                           color: active
-                            ? "var(--bg-canvas)"
+                            ? "var(--calendar-selected-text)"
                             : "var(--text-secondary)",
                         }}
                       >
@@ -849,7 +1154,13 @@ export function DutyLeaveView({ todayDate }: DutyLeaveViewProps) {
                   color: "var(--text-on-lime)",
                 }}
               >
-                {submitting ? "Saving…" : "Save claim"}
+                {submitting
+                  ? "Saving…"
+                  : totalSelectedEventHours > 0
+                  ? `Save ${selectedSubjectEntries.length} ${
+                      selectedSubjectEntries.length === 1 ? "claim" : "claims"
+                    } (+${totalSelectedEventHours}h)`
+                  : "Save duty leave"}
               </button>
             </form>
           </div>

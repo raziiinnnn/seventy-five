@@ -45,6 +45,67 @@ export async function createDLRecord(
   return id;
 }
 
+export interface EventSubjectAllocation {
+  subjectId: string;
+  hours: number;
+}
+
+export interface CreateEventDLInput {
+  eventName: string;
+  logDates: string[];
+  items: EventSubjectAllocation[];
+  status?: DLStatus;
+}
+
+/**
+ * Creates one or more Duty Leave records under a single event (multi-subject
+ * support) inside one atomic Dexie transaction so per-subject ETLAB
+ * reconciliation and `projectWithDL` math continue to work per subject.
+ */
+export async function createEventDLRecords(
+  input: CreateEventDLInput
+): Promise<string[]> {
+  const eventName = input.eventName.trim();
+  if (!eventName) {
+    throw new Error("Event name cannot be empty.");
+  }
+
+  const validItems = input.items
+    .map((item) => ({
+      subjectId: item.subjectId,
+      hours: Math.round(item.hours),
+    }))
+    .filter((item) => Number.isInteger(item.hours) && item.hours > 0);
+
+  if (validItems.length === 0) {
+    throw new Error("Select at least one subject with positive hours.");
+  }
+
+  const logDates = Array.from(new Set(input.logDates)).sort();
+  if (logDates.length === 0) {
+    throw new Error("Select at least one date.");
+  }
+
+  const createdAt = new Date().toISOString();
+  const status: DLStatus = input.status ?? "logged";
+
+  const rows: DLRecordRow[] = validItems.map((item) => ({
+    id: crypto.randomUUID(),
+    eventName,
+    subjectId: item.subjectId,
+    hours: item.hours,
+    logDates,
+    status,
+    createdAt,
+  }));
+
+  await db.transaction("rw", db.dlRecords, async () => {
+    await db.dlRecords.bulkAdd(rows);
+  });
+
+  return rows.map((r) => r.id);
+}
+
 /**
  * Updates the lifecycle status of a Duty Leave record.
  */

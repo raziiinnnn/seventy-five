@@ -1,36 +1,37 @@
 /**
  * Shared 4-state period status pill selector (`present | absent | dl | cancelled`)
- * used by CatchUpModal and ScheduleView.
+ * used by CatchUpModal.
  */
 
 import type { PeriodEvent } from "@/engine/types2";
 
-export const PERIOD_STATUS_OPTIONS: ReadonlyArray<{
-  value: PeriodEvent;
-  label: string;
-  activeClass: string;
-}> = [
-  {
-    value: "present",
+const PILL_STYLES: Record<
+  PeriodEvent,
+  { label: string; bg: string; color: string }
+> = {
+  present: {
     label: "Present",
-    activeClass: "bg-emerald-600 text-white border-emerald-400",
+    bg: "var(--lime-present-tint)",
+    color: "var(--lime-present-text)",
   },
-  {
-    value: "absent",
+  absent: {
     label: "Absent",
-    activeClass: "bg-rose-600 text-white border-rose-400",
+    bg: "var(--color-danger-pill-bg)",
+    color: "var(--color-danger-pill-text)",
   },
-  {
-    value: "dl",
+  dl: {
     label: "DL",
-    activeClass: "bg-indigo-600 text-white border-indigo-400",
+    bg: "var(--calendar-selected-bg)",
+    color: "var(--calendar-selected-text)",
   },
-  {
-    value: "cancelled",
-    label: "Cancelled",
-    activeClass: "bg-gray-600 text-white border-gray-400",
+  cancelled: {
+    label: "Off",
+    bg: "var(--bg-card)",
+    color: "var(--text-main)",
   },
-];
+};
+
+const ORDER: PeriodEvent[] = ["present", "absent", "dl", "cancelled"];
 
 export function PeriodStatusPills({
   value,
@@ -43,25 +44,29 @@ export function PeriodStatusPills({
 }) {
   return (
     <div className="grid grid-cols-4 gap-1.5">
-      {PERIOD_STATUS_OPTIONS.map((opt) => {
-        const active = value === opt.value;
+      {ORDER.map((status) => {
+        const active = value === status;
+        const meta = PILL_STYLES[status];
         return (
           <button
-            key={opt.value}
+            key={status}
             type="button"
             disabled={disabled}
-            onClick={() => onChange(opt.value)}
-            className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold border transition disabled:opacity-50 ${
-              active
-                ? opt.activeClass
-                : "bg-gray-900/70 text-gray-400 border-gray-700/80 hover:text-gray-200 hover:border-gray-600"
-            }`}
+            onClick={() => onChange(status)}
+            className="rounded-full text-[13px] font-semibold transition-colors disabled:opacity-50"
+            style={{
+              minHeight: "38px",
+              backgroundColor: active ? meta.bg : "var(--bg-card)",
+              color: active ? meta.color : "var(--text-secondary)",
+              border: active
+                ? "1px solid transparent"
+                : "1px solid var(--border-hairline)",
+            }}
           >
-            {opt.label}
+            {meta.label}
           </button>
         );
       })}
     </div>
   );
 }
-

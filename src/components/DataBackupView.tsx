@@ -82,10 +82,6 @@ export function DataBackupView({
   const timetableRows = useTimetableRows();
 
   const [backupSheetOpen, setBackupSheetOpen] = useState(false);
-  const [infoSheet, setInfoSheet] = useState<{
-    title: string;
-    body: string;
-  } | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
@@ -294,60 +290,6 @@ export function DataBackupView({
               </button>
             );
           })}
-        </div>
-      </section>
-
-      {/* Attendance */}
-      <section className="space-y-2.5">
-        <h2
-          className="font-bold tracking-tight"
-          style={{
-            fontSize: "var(--text-heading)",
-            color: "var(--text-main)",
-          }}
-        >
-          Attendance
-        </h2>
-
-        <div
-          style={{
-            backgroundColor: "var(--bg-card)",
-            border: "1px solid var(--border-hairline)",
-            borderRadius: "var(--radius-tile)",
-          }}
-        >
-          <SettingsRow
-            label="Target attendance"
-            value="75%"
-            onClick={() =>
-              setInfoSheet({
-                title: "Target attendance",
-                body: "KTU requires at least 75% attendance overall and in every individual subject. All safety checks use exact integer math (4 × attended ≥ 3 × total).",
-              })
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            label="Rounding rules"
-            value="Strict"
-            onClick={() =>
-              setInfoSheet({
-                title: "Rounding rules",
-                body: "Percentages never round up to safety: 74.6% is still below 75%. Only 75.0% or higher passes.",
-              })
-            }
-          />
-          <SettingsDivider />
-          <SettingsRow
-            label="Working days"
-            value="Mon–Sat"
-            onClick={() =>
-              setInfoSheet({
-                title: "Working days",
-                body: "Monday through Friday plus 1st, 3rd, and 5th Saturdays are default working days. 2nd & 4th Saturdays and Sundays are holidays unless overridden in Schedule.",
-              })
-            }
-          />
         </div>
       </section>
 
@@ -720,55 +662,6 @@ export function DataBackupView({
                 Import template
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ====================================================================
-          INFO SHEET (Attendance rules)
-      ==================================================================== */}
-      {infoSheet && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4"
-          style={{ backgroundColor: "var(--bg-backdrop)" }}
-          onClick={() => setInfoSheet(null)}
-        >
-          <div
-            className="w-full max-w-[420px] p-6 space-y-4"
-            style={{
-              backgroundColor: "var(--bg-card)",
-              border: "1px solid var(--border-hairline)",
-              borderRadius: "var(--radius-hero)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3
-                className="font-bold"
-                style={{ fontSize: "var(--text-heading)" }}
-              >
-                {infoSheet.title}
-              </h3>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setInfoSheet(null)}
-                className="flex items-center justify-center rounded-full"
-                style={{
-                  width: "44px",
-                  height: "44px",
-                  backgroundColor: "var(--bg-raised)",
-                }}
-              >
-                <X size={18} strokeWidth={1.75} />
-              </button>
-            </div>
-            <p
-              className="text-[14px] leading-relaxed"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {infoSheet.body}
-            </p>
           </div>
         </div>
       )}

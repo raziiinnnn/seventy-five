@@ -1,12 +1,9 @@
 /**
- * CatchUpModal — Interactive Lazy Catch-Up Queue Modal (Step 7).
+ * CatchUpModal — Interactive Lazy Catch-Up Queue Modal.
  *
- * Steps chronologically through unlogged working days returned by
- * `useAppCatchUpQueue(todayDate)`:
- *  - Date pills at the top (oldest first)
- *  - 3 Fast Macros: "Attended All", "Absent All", "Mark as Holiday"
- *  - Per-period toggles (Present / Absent / DL / Cancelled) + "Save Day & Next"
- *  - Shows "All caught up!" confirmation once queue reaches 0.
+ * Whole-day shortcuts ("Attended all", "Absent all", "Mark as holiday")
+ * are two-click: they update only local staged draft state on screen so an
+ * accidental tap can be reversed before clicking "Save day & next".
  */
 
 import { useState, useMemo } from "react";
@@ -23,7 +20,10 @@ import {
 import { useAppCatchUpQueue, useSubjects } from "@/hooks/useAttendanceStore";
 import { saveDayAttendanceLogs, setDateOverride } from "@/db/logActions";
 import type { PeriodEvent } from "@/engine/types2";
-import { formatDateWithWeekday } from "@/utils/attendanceFormat";
+import {
+  formatDateWithWeekday,
+  formatSubjectDisplayName,
+} from "@/utils/attendanceFormat";
 import { PeriodStatusPills } from "@/components/PeriodStatusPills";
 
 interface CatchUpModalProps {
@@ -32,15 +32,17 @@ interface CatchUpModalProps {
   todayDate: string;
 }
 
+interface DayDraft {
+  statuses: Record<number, PeriodEvent>;
+  isHoliday: boolean;
+}
+
 export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) {
   const queue = useAppCatchUpQueue(todayDate);
   const subjects = useSubjects();
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{
-    date: string;
-    statuses: Record<number, PeriodEvent>;
-  }>({ date: "", statuses: {} });
+  const [draftByDate, setDraftByDate] = useState<Record<string, DayDraft>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,79 +63,102 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
       ? queue.find((entry) => entry.date === selectedDate) ?? queue[0]!
       : null;
 
+  const activeDraft: DayDraft = activeEntry
+    ? draftByDate[activeEntry.date] ?? { statuses: {}, isHoliday: false }
+    : { statuses: {}, isHoliday: false };
+
   function resolveSubject(rawId: string) {
     return subjectById.get(rawId) ?? subjectByCode.get(rawId.toUpperCase());
   }
 
   function getStatus(idx: number): PeriodEvent {
-    if (!activeEntry || draft.date !== activeEntry.date) return "present";
-    return draft.statuses[idx] ?? "present";
+    return activeDraft.statuses[idx] ?? "present";
   }
 
   function setStatus(idx: number, status: PeriodEvent) {
     if (!activeEntry) return;
-    setDraft((prev) => {
-      const base = prev.date === activeEntry.date ? prev.statuses : {};
+    const dateKey = activeEntry.date;
+    setDraftByDate((prev) => {
+      const curr = prev[dateKey] ?? { statuses: {}, isHoliday: false };
       return {
-        date: activeEntry.date,
-        statuses: { ...base, [idx]: status },
+        ...prev,
+        [dateKey]: {
+          isHoliday: false,
+          statuses: { ...curr.statuses, [idx]: status },
+        },
       };
     });
+    setError(null);
   }
 
-  function buildEntries(overrideStatus?: PeriodEvent) {
-    if (!activeEntry) return [];
-    return activeEntry.periods.map((p, idx) => {
-      const resolved = resolveSubject(p.subjectId);
+  function handleStageAll(status: "present" | "absent") {
+    if (!activeEntry || saving) return;
+    const dateKey = activeEntry.date;
+    const nextStatuses: Record<number, PeriodEvent> = {};
+    activeEntry.periods.forEach((_, idx) => {
+      nextStatuses[idx] = status;
+    });
+    setDraftByDate((prev) => ({
+      ...prev,
+      [dateKey]: {
+        isHoliday: false,
+        statuses: nextStatuses,
+      },
+    }));
+    setError(null);
+  }
+
+  function handleToggleStageHoliday() {
+    if (!activeEntry || saving) return;
+    const dateKey = activeEntry.date;
+    setDraftByDate((prev) => {
+      const curr = prev[dateKey] ?? { statuses: {}, isHoliday: false };
       return {
-        period: p.period,
-        subjectId: resolved?.id ?? p.subjectId,
-        hours: p.hours,
-        status: overrideStatus ?? getStatus(idx),
+        ...prev,
+        [dateKey]: {
+          ...curr,
+          isHoliday: !curr.isHoliday,
+        },
       };
     });
+    setError(null);
   }
 
-  async function handleSaveCustom() {
+  async function handleSaveAndNext() {
     if (!activeEntry || saving) return;
     setSaving(true);
     setError(null);
-    try {
-      await saveDayAttendanceLogs(activeEntry.date, buildEntries());
-      setDraft({ date: "", statuses: {} });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save logs.");
-    } finally {
-      setSaving(false);
-    }
-  }
+    const dateKey = activeEntry.date;
 
-  async function handleMacroAll(status: "present" | "absent") {
-    if (!activeEntry || saving) return;
-    setSaving(true);
-    setError(null);
     try {
-      await saveDayAttendanceLogs(activeEntry.date, buildEntries(status));
-      setDraft({ date: "", statuses: {} });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save logs.");
-    } finally {
-      setSaving(false);
-    }
-  }
+      if (activeDraft.isHoliday) {
+        await setDateOverride(dateKey, {
+          kind: "holiday",
+          reason: "Holiday",
+        });
+      } else {
+        const entries = activeEntry.periods.map((p, idx) => {
+          const resolved = resolveSubject(p.subjectId);
+          return {
+            period: p.period,
+            subjectId: resolved?.id ?? p.subjectId,
+            hours: p.hours,
+            status: getStatus(idx),
+          };
+        });
+        await saveDayAttendanceLogs(dateKey, entries);
+      }
 
-  async function handleMarkHoliday() {
-    if (!activeEntry || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await setDateOverride(activeEntry.date, {
-        kind: "holiday",
-        reason: "Holiday",
+      setDraftByDate((prev) => {
+        const copy = { ...prev };
+        delete copy[dateKey];
+        return copy;
       });
-      setDraft({ date: "", statuses: {} });
+      setSelectedDate(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not mark holiday.");
+      setError(
+        err instanceof Error ? err.message : "Could not save catch-up day."
+      );
     } finally {
       setSaving(false);
     }
@@ -141,19 +166,54 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
 
   function handleClose() {
     setSelectedDate(null);
-    setDraft({ date: "", statuses: {} });
+    setDraftByDate({});
     setError(null);
     onClose();
   }
 
+  const allPresentStaged =
+    !activeDraft.isHoliday &&
+    Boolean(activeEntry) &&
+    activeEntry!.periods.every((_, idx) => getStatus(idx) === "present") &&
+    Object.keys(activeDraft.statuses).length > 0;
+
+  const allAbsentStaged =
+    !activeDraft.isHoliday &&
+    Boolean(activeEntry) &&
+    activeEntry!.periods.every((_, idx) => getStatus(idx) === "absent") &&
+    Object.keys(activeDraft.statuses).length > 0;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg max-h-[90dvh] flex flex-col bg-gray-900 sm:rounded-2xl rounded-t-2xl border border-gray-800 overflow-hidden shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ backgroundColor: "var(--bg-backdrop)" }}
+    >
+      <div
+        className="w-full sm:max-w-[460px] max-h-[90dvh] flex flex-col overflow-hidden"
+        style={{
+          backgroundColor: "var(--bg-card)",
+          border: "1px solid var(--border-hairline)",
+          borderTopLeftRadius: "var(--radius-hero)",
+          borderTopRightRadius: "var(--radius-hero)",
+          borderRadius: "var(--radius-hero)",
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 shrink-0">
+        <div
+          className="flex items-center justify-between px-5 py-4 shrink-0"
+          style={{ borderBottom: "1px solid var(--divider-inset)" }}
+        >
           <div>
-            <h2 className="font-semibold text-sm text-white">Catch-Up Queue</h2>
-            <p className="text-[11px] text-gray-400">
+            <h2
+              className="font-bold"
+              style={{ fontSize: "var(--text-heading)", color: "var(--text-main)" }}
+            >
+              Catch-up queue
+            </h2>
+            <p
+              className="text-[13px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
               {queue === undefined
                 ? "Loading unlogged days…"
                 : queue.length === 0
@@ -167,36 +227,58 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
             type="button"
             onClick={handleClose}
             aria-label="Close catch-up modal"
-            className="p-1.5 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
+            className="flex items-center justify-center rounded-full shrink-0"
+            style={{
+              width: "44px",
+              height: "44px",
+              backgroundColor: "var(--bg-raised)",
+              color: "var(--text-main)",
+            }}
           >
-            <X className="w-4 h-4" />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {queue === undefined ? (
-            <div className="py-12 flex flex-col items-center gap-2 text-gray-400 text-xs">
-              <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
+            <div
+              className="py-12 flex flex-col items-center gap-2 text-[13px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <Loader2 size={22} strokeWidth={1.75} className="animate-spin" />
               Checking schedule…
             </div>
           ) : queue.length === 0 ? (
             <div className="py-10 flex flex-col items-center text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-                <Sparkles className="w-6 h-6 text-emerald-400" />
+              <div
+                className="w-12 h-12 rounded-full flex items-center justify-center"
+                style={{
+                  backgroundColor: "var(--bg-raised)",
+                  color: "var(--color-success)",
+                }}
+              >
+                <Sparkles size={22} strokeWidth={1.75} />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-white">All caught up!</h3>
-                <p className="text-xs text-gray-400 max-w-xs">
-                  Every scheduled working day after your ETLAB anchor date up to{" "}
-                  <span className="font-mono text-gray-300">{todayDate}</span> is
-                  accounted for.
+                <h3
+                  className="font-bold"
+                  style={{ fontSize: "var(--text-heading)", color: "var(--text-main)" }}
+                >
+                  All caught up
+                </h3>
+                <p
+                  className="text-[13px] max-w-xs"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Every scheduled working day up to{" "}
+                  {formatDateWithWeekday(todayDate)} is accounted for.
                 </p>
               </div>
             </div>
           ) : (
             <>
-              {/* Queued date switcher pills (oldest first) */}
+              {/* Queued date switcher pills */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {queue.map((entry) => {
                   const isActive = activeEntry?.date === entry.date;
@@ -208,11 +290,16 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
                         setSelectedDate(entry.date);
                         setError(null);
                       }}
-                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                        isActive
-                          ? "bg-indigo-600 text-white border-indigo-400"
-                          : "bg-gray-800 text-gray-300 border-gray-700 hover:border-gray-600"
-                      }`}
+                      className="shrink-0 px-3.5 rounded-full text-[13px] font-medium transition-colors"
+                      style={{
+                        minHeight: "36px",
+                        backgroundColor: isActive
+                          ? "var(--calendar-selected-bg)"
+                          : "var(--bg-raised)",
+                        color: isActive
+                          ? "var(--calendar-selected-text)"
+                          : "var(--text-secondary)",
+                      }}
                     >
                       {formatDateWithWeekday(entry.date)}
                       {entry.date === todayDate ? " · Today" : ""}
@@ -224,79 +311,153 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
               {activeEntry && (
                 <>
                   {/* Active date title */}
-                  <div className="flex items-center justify-between text-xs text-gray-400 px-0.5">
-                    <span>
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span style={{ color: "var(--text-secondary)" }}>
                       Logging{" "}
-                      <strong className="text-white">
+                      <strong style={{ color: "var(--text-main)" }}>
                         {formatDateWithWeekday(activeEntry.date)}
-                      </strong>{" "}
-                      <span className="font-mono text-gray-500">
-                        ({activeEntry.date})
-                      </span>
+                      </strong>
                     </span>
-                    <span className="tabular-nums">
+                    <span
+                      className="tabular-nums"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
                       {activeEntry.periods.reduce((s, p) => s + p.hours, 0)}h
                       scheduled
                     </span>
                   </div>
 
-                  {/* 3 Fast Macro Actions */}
+                  {/* 3 Two-Click Whole-Day Shortcuts (stage draft only) */}
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => handleMacroAll("present")}
-                      className="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition disabled:opacity-50"
+                      aria-pressed={allPresentStaged}
+                      onClick={() => handleStageAll("present")}
+                      className="flex items-center justify-center gap-1.5 px-2 rounded-2xl text-[13px] font-semibold transition-colors disabled:opacity-50"
+                      style={{
+                        minHeight: "44px",
+                        backgroundColor: allPresentStaged
+                          ? "var(--lime-present-tint)"
+                          : "var(--bg-raised)",
+                        color: allPresentStaged
+                          ? "var(--lime-present-text)"
+                          : "var(--text-main)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      Attended All
+                      <CheckCircle2 size={15} strokeWidth={1.75} />
+                      <span>Attended all</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => handleMacroAll("absent")}
-                      className="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition disabled:opacity-50"
+                      aria-pressed={allAbsentStaged}
+                      onClick={() => handleStageAll("absent")}
+                      className="flex items-center justify-center gap-1.5 px-2 rounded-2xl text-[13px] font-semibold transition-colors disabled:opacity-50"
+                      style={{
+                        minHeight: "44px",
+                        backgroundColor: allAbsentStaged
+                          ? "var(--color-danger-pill-bg)"
+                          : "var(--bg-raised)",
+                        color: allAbsentStaged
+                          ? "var(--color-danger-pill-text)"
+                          : "var(--text-main)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
                     >
-                      <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      Absent All
+                      <XCircle size={15} strokeWidth={1.75} />
+                      <span>Absent all</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={handleMarkHoliday}
-                      className="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-xs font-semibold transition disabled:opacity-50"
+                      aria-pressed={activeDraft.isHoliday}
+                      onClick={handleToggleStageHoliday}
+                      className="flex items-center justify-center gap-1.5 px-2 rounded-2xl text-[13px] font-semibold transition-colors disabled:opacity-50"
+                      style={{
+                        minHeight: "44px",
+                        backgroundColor: activeDraft.isHoliday
+                          ? "var(--calendar-selected-bg)"
+                          : "var(--bg-raised)",
+                        color: activeDraft.isHoliday
+                          ? "var(--calendar-selected-text)"
+                          : "var(--text-main)",
+                        border: activeDraft.isHoliday
+                          ? "1px solid transparent"
+                          : "1px solid var(--border-hairline)",
+                      }}
                     >
-                      <CalendarOff className="w-3.5 h-3.5 shrink-0" />
-                      Mark as Holiday
+                      <CalendarOff size={15} strokeWidth={1.75} />
+                      <span>
+                        {activeDraft.isHoliday ? "Holiday staged" : "Mark holiday"}
+                      </span>
                     </button>
                   </div>
 
+                  {/* Staged Holiday Banner or Period Toggles */}
+                  {activeDraft.isHoliday ? (
+                    <div
+                      className="p-4 space-y-1.5"
+                      style={{
+                        borderRadius: "var(--radius-tile)",
+                        backgroundColor: "var(--bg-raised)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
+                    >
+                      <div
+                        className="flex items-center gap-2 text-[14px] font-semibold"
+                        style={{ color: "var(--color-warning)" }}
+                      >
+                        <CalendarOff size={16} strokeWidth={1.75} />
+                        <span>
+                          Staged as Holiday for{" "}
+                          {formatDateWithWeekday(activeEntry.date)}
+                        </span>
+                      </div>
+                      <p
+                        className="text-[13px]"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        Tap “Save day &amp; next” below to confirm this holiday,
+                        or tap “Holiday staged” / any period status to undo.
+                      </p>
+                    </div>
+                  ) : null}
+
                   {/* Period-by-Period Custom Toggles */}
-                  <div className="space-y-2.5">
+                  <div
+                    className="space-y-2"
+                    style={{ opacity: activeDraft.isHoliday ? 0.5 : 1 }}
+                  >
                     {activeEntry.periods.map((p, idx) => {
                       const subject = resolveSubject(p.subjectId);
                       return (
                         <div
                           key={`${activeEntry.date}-${p.period}-${idx}`}
-                          className="bg-gray-800/75 border border-gray-800 rounded-xl p-3 space-y-2"
+                          className="p-3.5 space-y-2.5"
+                          style={{
+                            borderRadius: "var(--radius-tile)",
+                            backgroundColor: "var(--bg-raised)",
+                            border: "1px solid var(--border-hairline)",
+                          }}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono text-[11px] font-bold text-gray-400 shrink-0">
-                                P{p.period}
-                              </span>
-                              {subject?.slotLetter && (
-                                <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-mono text-[10px] font-bold shrink-0">
-                                  {subject.slotLetter}
-                                </span>
+                            <p
+                              className="text-[15px] font-medium truncate"
+                              style={{ color: "var(--text-main)" }}
+                            >
+                              P{p.period} ·{" "}
+                              {formatSubjectDisplayName(
+                                subject?.name ?? p.subjectId
                               )}
-                              <span className="text-xs font-semibold text-white truncate">
-                                {subject?.name ?? p.subjectId}
-                              </span>
-                            </div>
-                            <span className="text-[11px] font-mono text-gray-400 shrink-0">
+                            </p>
+                            <span
+                              className="text-[13px] tabular-nums shrink-0"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
                               {p.hours}h
                             </span>
                           </div>
@@ -314,9 +475,16 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
               )}
 
               {error && (
-                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-950/50 border border-rose-500/30 text-rose-200 text-xs">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
-                  {error}
+                <div
+                  className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px]"
+                  style={{
+                    backgroundColor: "var(--color-danger-surface)",
+                    border: "1px solid var(--color-danger-border)",
+                    color: "var(--color-danger)",
+                  }}
+                >
+                  <AlertTriangle size={16} strokeWidth={1.75} />
+                  <span>{error}</span>
                 </div>
               )}
             </>
@@ -324,12 +492,20 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-4 py-3 border-t border-gray-800 flex gap-2">
+        <div
+          className="shrink-0 px-5 py-4 flex gap-2.5"
+          style={{ borderTop: "1px solid var(--divider-inset)" }}
+        >
           {queue && queue.length === 0 ? (
             <button
               type="button"
               onClick={handleClose}
-              className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition"
+              className="flex-1 rounded-full text-[15px] font-bold"
+              style={{
+                minHeight: "48px",
+                backgroundColor: "var(--accent-lime)",
+                color: "var(--text-on-lime)",
+              }}
             >
               Done
             </button>
@@ -338,25 +514,39 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
               <button
                 type="button"
                 onClick={handleClose}
-                className="px-4 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition"
+                className="px-5 rounded-full text-[15px] font-semibold"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--bg-raised)",
+                  color: "var(--text-main)",
+                }}
               >
                 Later
               </button>
               <button
                 type="button"
                 disabled={saving || !activeEntry}
-                onClick={handleSaveCustom}
-                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-sm font-semibold transition flex items-center justify-center gap-1.5"
+                onClick={handleSaveAndNext}
+                className="flex-1 rounded-full text-[15px] font-bold disabled:opacity-40 flex items-center justify-center gap-1.5"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--accent-lime)",
+                  color: "var(--text-on-lime)",
+                }}
               >
                 {saving ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Saving…
+                    <Loader2
+                      size={16}
+                      strokeWidth={1.75}
+                      className="animate-spin"
+                    />
+                    <span>Saving…</span>
                   </>
                 ) : (
                   <>
-                    Save Day &amp; Next
-                    <ArrowRight className="w-4 h-4" />
+                    <span>Save day &amp; next</span>
+                    <ArrowRight size={16} strokeWidth={1.75} />
                   </>
                 )}
               </button>
@@ -367,4 +557,3 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
     </div>
   );
 }
-

@@ -33,7 +33,8 @@ import type {
 import {
   useSubjects,
   useEffectiveSubjects,
-  useTimetable,
+  useTimetableRows,
+  timetableRowsToEngineFormat,
   useCalendarOverrides,
   useLogsForDate,
   useAppCatchUpQueue,
@@ -101,20 +102,25 @@ const STATUS_PICKER_OPTIONS: Array<{
 export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
   const subjects = useSubjects();
   const effectiveSubjects = useEffectiveSubjects();
-  const timetable = useTimetable();
+  const timetableRows = useTimetableRows();
+  const timetable = useMemo(
+    () => (timetableRows ? timetableRowsToEngineFormat(timetableRows) : undefined),
+    [timetableRows]
+  );
   const overrides = useCalendarOverrides();
   const catchUpQueue = useAppCatchUpQueue(todayDate);
 
   const [subTab, setSubTab] = useState<"daily" | "timetable">("daily");
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const existingLogs = useLogsForDate(selectedDate);
-  const dateInputRef = useRef<HTMLInputElement>(null);
 
   // Daily log state
   const [draftStatuses, setDraftStatuses] = useState<Record<number, PeriodEvent>>({});
   const [statusPickerIdx, setStatusPickerIdx] = useState<number | null>(null);
   const [dailySaving, setDailySaving] = useState(false);
   const [dailySavedFeedback, setDailySavedFeedback] = useState(false);
+  const lastDailySyncKeyRef = useRef<string>("");
+  const lastDailyDateRef = useRef<string>(todayDate);
 
   // Override sheets
   const [holidaySheetOpen, setHolidaySheetOpen] = useState(false);
@@ -130,6 +136,8 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
   const [ttDirty, setTtDirty] = useState(false);
   const [ttSaving, setTtSaving] = useState(false);
   const [ttSavedFeedback, setTtSavedFeedback] = useState(false);
+  const lastTtSyncKeyRef = useRef<string>("");
+  const lastTtWeekdayRef = useRef<Weekday>(selectedWeekday);
 
   // Subject lookup maps
   const { subjectById, subjectByCode } = useMemo(() => {
@@ -151,9 +159,23 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
     return getScheduledPeriodsForDate(selectedDate, timetable, overrides);
   }, [selectedDate, timetable, overrides]);
 
-  // Sync draft statuses from saved DB logs for selectedDate
+  // Sync draft statuses ONLY when date, scheduled periods, or persisted logs actually change
+  const dailySyncKey = useMemo(() => {
+    if (!existingLogs) return "";
+    const periodsSig = scheduledPeriods
+      .map((p) => `${p.period}:${p.subjectId}:${p.hours}`)
+      .join(",");
+    const logsSig = existingLogs
+      .map((l) => `${l.period}:${l.subjectId}:${l.status}:${l.hours}`)
+      .join(",");
+    return `${selectedDate}|${periodsSig}|${logsSig}`;
+  }, [selectedDate, existingLogs, scheduledPeriods]);
+
   useEffect(() => {
-    if (!existingLogs) return;
+    if (!existingLogs || !dailySyncKey) return;
+    if (lastDailySyncKeyRef.current === dailySyncKey) return;
+    lastDailySyncKeyRef.current = dailySyncKey;
+
     const next: Record<number, PeriodEvent> = {};
     const usedLogIndices = new Set<number>();
 
@@ -182,8 +204,11 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
     });
 
     setDraftStatuses(next);
-    setDailySavedFeedback(false);
-  }, [selectedDate, existingLogs, scheduledPeriods]);
+    if (lastDailyDateRef.current !== selectedDate) {
+      lastDailyDateRef.current = selectedDate;
+      setDailySavedFeedback(false);
+    }
+  }, [dailySyncKey, existingLogs, scheduledPeriods, selectedDate]);
 
   const activeOverride: CalendarOverride | undefined = overrides?.[selectedDate];
 
@@ -195,13 +220,27 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
     }
   }, [selectedDate, activeOverride]);
 
+  // Sync timetable draft ONLY when weekday changes or DB timetable for that weekday changes
+  const timetableSyncKey = useMemo(() => {
+    if (!timetable) return "";
+    const rows = timetable[selectedWeekday] ?? [];
+    const sig = rows.map((p) => `${p.period}:${p.subjectId}:${p.hours}`).join(",");
+    return `${selectedWeekday}|${sig}`;
+  }, [selectedWeekday, timetable]);
+
   useEffect(() => {
-    if (!timetable) return;
+    if (!timetable || !timetableSyncKey) return;
+    if (lastTtSyncKeyRef.current === timetableSyncKey) return;
+    lastTtSyncKeyRef.current = timetableSyncKey;
+
     const rows = timetable[selectedWeekday] ?? [];
     setDraftPeriods(rows.map((p) => ({ ...p })));
     setTtDirty(false);
-    setTtSavedFeedback(false);
-  }, [selectedWeekday, timetable]);
+    if (lastTtWeekdayRef.current !== selectedWeekday) {
+      lastTtWeekdayRef.current = selectedWeekday;
+      setTtSavedFeedback(false);
+    }
+  }, [timetableSyncKey, selectedWeekday, timetable]);
 
   // Compute live "Effect of this day" preview without modifying stored state
   const dayEffect = useMemo(() => {
@@ -537,7 +576,7 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-6">
       {/* Header */}
       <header className="flex items-center justify-between">
         <h1
@@ -611,11 +650,7 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
               <ChevronLeft size={18} strokeWidth={1.75} />
             </button>
 
-            <button
-              type="button"
-              onClick={() => dateInputRef.current?.showPicker?.()}
-              className="relative flex flex-col items-center justify-center text-center min-w-0 px-2"
-            >
+            <div className="relative flex flex-col items-center justify-center text-center min-w-0 px-3 py-1">
               <span
                 className="font-semibold tabular-nums"
                 style={{
@@ -635,7 +670,6 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
                 {getDayTypeLabel()}
               </span>
               <input
-                ref={dateInputRef}
                 type="date"
                 aria-label="Pick date"
                 value={selectedDate}
@@ -644,9 +678,9 @@ export function ScheduleView({ todayDate, onOpenCatchUp }: ScheduleViewProps) {
                     setSelectedDate(e.target.value);
                   }
                 }}
-                className="sr-only"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
-            </button>
+            </div>
 
             <button
               type="button"
