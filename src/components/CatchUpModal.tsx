@@ -13,7 +13,6 @@ import {
   XCircle,
   CalendarOff,
   AlertTriangle,
-  Loader2,
   ArrowRight,
   Sparkles,
 } from "lucide-react";
@@ -193,9 +192,7 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
         style={{
           backgroundColor: "var(--bg-card)",
           border: "1px solid var(--border-hairline)",
-          borderTopLeftRadius: "var(--radius-hero)",
-          borderTopRightRadius: "var(--radius-hero)",
-          borderRadius: "var(--radius-hero)",
+          borderRadius: "var(--radius-tile)",
         }}
       >
         {/* Header */}
@@ -242,12 +239,27 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {queue === undefined ? (
-            <div
-              className="py-12 flex flex-col items-center gap-2 text-[13px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <Loader2 size={22} strokeWidth={1.75} className="animate-spin" />
-              Checking schedule…
+            <div className="space-y-3 py-2" aria-label="Checking schedule">
+              {[0, 1].map((idx) => (
+                <div
+                  key={idx}
+                  className="p-4 space-y-2.5"
+                  style={{
+                    borderRadius: "var(--radius-tile)",
+                    backgroundColor: "var(--bg-raised)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                >
+                  <div
+                    className="h-4 w-1/2 rounded-full"
+                    style={{ backgroundColor: "var(--bg-track)" }}
+                  />
+                  <div
+                    className="h-10 w-full rounded-2xl"
+                    style={{ backgroundColor: "var(--bg-track)" }}
+                  />
+                </div>
+              ))}
             </div>
           ) : queue.length === 0 ? (
             <div className="py-10 flex flex-col items-center text-center space-y-3">
@@ -493,8 +505,11 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
 
         {/* Footer */}
         <div
-          className="shrink-0 px-5 py-4 flex gap-2.5"
-          style={{ borderTop: "1px solid var(--divider-inset)" }}
+          className="shrink-0 px-5 pt-3 flex gap-2.5"
+          style={{
+            borderTop: "1px solid var(--divider-inset)",
+            paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
+          }}
         >
           {queue && queue.length === 0 ? (
             <button
@@ -535,14 +550,7 @@ export function CatchUpModal({ isOpen, onClose, todayDate }: CatchUpModalProps) 
                 }}
               >
                 {saving ? (
-                  <>
-                    <Loader2
-                      size={16}
-                      strokeWidth={1.75}
-                      className="animate-spin"
-                    />
-                    <span>Saving…</span>
-                  </>
+                  <span>Saving…</span>
                 ) : (
                   <>
                     <span>Save day &amp; next</span>

@@ -10,10 +10,11 @@
  */
 
 import { useState, useEffect } from "react";
-import { X, Save, AlertTriangle, Loader2 } from "lucide-react";
+import { X, Save, AlertTriangle } from "lucide-react";
 import { useSubjects } from "@/hooks/useAttendanceStore";
 import { saveQuickCalibration } from "@/db/syncActions";
 import type { CalibrationUpdate } from "@/db/syncActions";
+import { formatSubjectDisplayName } from "@/utils/attendanceFormat";
 
 // ---------------------------------------------------------------------------
 // Props
@@ -143,46 +144,122 @@ export function QuickCalibrationDrawer({ isOpen, onClose }: QuickCalibrationDraw
   // Render
   // ---------------------------------------------------------------------------
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[85dvh] flex flex-col bg-gray-900 rounded-t-2xl shadow-2xl overflow-hidden">
-
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ backgroundColor: "var(--bg-backdrop)" }}
+    >
+      <div
+        className="w-full sm:max-w-[460px] max-h-[88dvh] flex flex-col overflow-hidden"
+        style={{
+          backgroundColor: "var(--bg-card)",
+          border: "1px solid var(--border-hairline)",
+          borderRadius: "var(--radius-tile)",
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 shrink-0">
-          <h2 className="font-semibold text-sm text-white">Quick Calibration</h2>
+        <div
+          className="flex items-center justify-between px-5 py-4 shrink-0"
+          style={{ borderBottom: "1px solid var(--divider-inset)" }}
+        >
+          <div>
+            <h2
+              className="font-bold tracking-tight"
+              style={{ fontSize: "var(--text-heading)", color: "var(--text-main)" }}
+            >
+              Quick calibration
+            </h2>
+            <p className="text-[13px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
+              Type ETLAB numbers · missed updates automatically
+            </p>
+          </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
+            aria-label="Close quick calibration"
+            className="flex items-center justify-center rounded-full shrink-0 transition-opacity active:opacity-80"
+            style={{
+              width: "44px",
+              height: "44px",
+              backgroundColor: "var(--bg-raised)",
+              color: "var(--text-main)",
+            }}
           >
-            <X className="w-4 h-4" />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
-        <p className="px-4 pt-3 text-xs text-gray-400 shrink-0">
-          Type your ETLAB numbers directly. <strong className="text-gray-200">Missed</strong> is
-          auto-calculated. Local logs on or before today will be retired.
+        <p
+          className="px-5 pt-3 text-[13px] shrink-0"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          Local logs on or before today will be retired after saving.
         </p>
 
         {/* Subject list */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
           {rows.length === 0 ? (
-            <p className="text-sm text-gray-500 text-center py-8">Loading subjects…</p>
+            <div className="space-y-3 py-2" aria-label="Loading subjects">
+              {[0, 1, 2].map((skeletonIdx) => (
+                <div
+                  key={skeletonIdx}
+                  className="p-4 space-y-3"
+                  style={{
+                    borderRadius: "var(--radius-tile)",
+                    backgroundColor: "var(--bg-raised)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                >
+                  <div
+                    className="h-4 w-2/3 rounded-full"
+                    style={{ backgroundColor: "var(--bg-track)" }}
+                  />
+                  <div className="grid grid-cols-4 gap-2">
+                    {[0, 1, 2, 3].map((col) => (
+                      <div
+                        key={col}
+                        className="h-11 rounded-2xl"
+                        style={{ backgroundColor: "var(--bg-track)" }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             rows.map((r, idx) => {
               const invalid = isRowInvalid(r);
               return (
                 <div
                   key={r.id}
-                  className={`bg-gray-800 rounded-xl p-3 ${invalid ? "ring-1 ring-red-500" : ""}`}
+                  className="p-4 space-y-3"
+                  style={{
+                    borderRadius: "var(--radius-tile)",
+                    backgroundColor: "var(--bg-raised)",
+                    border: invalid
+                      ? "1px solid var(--color-danger)"
+                      : "1px solid var(--border-hairline)",
+                  }}
                 >
                   {/* Subject label */}
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="font-mono text-xs text-indigo-300 font-semibold">{r.code}</span>
-                    <span className="text-xs capitalize text-gray-500 bg-gray-700 px-1.5 py-0.5 rounded">
-                      {r.kind}
-                    </span>
-                    <span className="text-xs text-gray-400 truncate">{r.name}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p
+                        className="font-medium truncate"
+                        style={{ fontSize: "var(--text-row)", color: "var(--text-main)" }}
+                      >
+                        {formatSubjectDisplayName(r.name)}
+                      </p>
+                      <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                        {r.code} · {r.kind === "lab" ? "Lab" : "Theory"}
+                      </p>
+                    </div>
                     {invalid && (
-                      <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0 ml-auto" />
+                      <AlertTriangle
+                        size={16}
+                        strokeWidth={1.75}
+                        className="shrink-0 mt-1"
+                        style={{ color: "var(--color-danger)" }}
+                      />
                     )}
                   </div>
 
@@ -192,31 +269,53 @@ export function QuickCalibrationDrawer({ isOpen, onClose }: QuickCalibrationDraw
                       [
                         { label: "Attended", field: "attended" as const },
                         { label: "Total", field: "total" as const },
-                        { label: "Duty Lv", field: "dutyLeave" as const },
+                        { label: "Duty lv", field: "dutyLeave" as const },
                         { label: "Leave", field: "leave" as const },
                       ] as const
-                    ).map(({ label, field }) => (
-                      <div key={field}>
-                        <p className="text-xs text-gray-500 mb-1">{label}</p>
-                        <input
-                          type="number"
-                          min={0}
-                          value={r[field]}
-                          onChange={(e) => updateRow(idx, field, e.target.value)}
-                          className={`w-full text-center bg-gray-700 text-white rounded-lg px-1 py-1.5 text-sm focus:outline-none focus:ring-1 ${
-                            invalid && (field === "attended" || field === "total")
-                              ? "ring-1 ring-red-500 focus:ring-red-400"
-                              : "focus:ring-indigo-500"
-                          }`}
-                        />
-                      </div>
-                    ))}
+                    ).map(({ label, field }) => {
+                      const fieldInvalid =
+                        invalid && (field === "attended" || field === "total");
+                      return (
+                        <div key={field} className="space-y-1">
+                          <label
+                            className="block text-[13px]"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {label}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={r[field]}
+                            onChange={(e) => updateRow(idx, field, e.target.value)}
+                            className="w-full text-center font-semibold tabular-nums rounded-2xl px-1 focus:outline-none"
+                            style={{
+                              minHeight: "44px",
+                              fontSize: "var(--text-key)",
+                              backgroundColor: "var(--bg-card)",
+                              color: "var(--text-main)",
+                              border: fieldInvalid
+                                ? "1px solid var(--color-danger)"
+                                : "1px solid var(--border-hairline)",
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* Auto-computed missed */}
-                  <p className="mt-1.5 text-xs text-gray-500 text-right">
-                    Missed (computed): <span className="text-gray-300">{r.missed}</span>
-                  </p>
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      Missed (computed)
+                    </span>
+                    <span
+                      className="font-semibold tabular-nums"
+                      style={{ color: "var(--text-main)" }}
+                    >
+                      {r.missed}
+                    </span>
+                  </div>
                 </div>
               );
             })
@@ -224,37 +323,54 @@ export function QuickCalibrationDrawer({ isOpen, onClose }: QuickCalibrationDraw
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-4 py-3 border-t border-gray-800 space-y-2">
+        <div
+          className="shrink-0 px-5 pt-3 space-y-2.5"
+          style={{
+            borderTop: "1px solid var(--divider-inset)",
+            paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
           {saveError && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-900/40 text-red-300 text-sm">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              {saveError}
+            <div
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px]"
+              style={{
+                backgroundColor: "var(--color-danger-surface)",
+                border: "1px solid var(--color-danger-border)",
+                color: "var(--color-danger)",
+              }}
+            >
+              <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0" />
+              <span>{saveError}</span>
             </div>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex gap-2.5">
             <button
+              type="button"
               onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition"
+              className="flex-1 rounded-full text-[15px] font-semibold transition-opacity active:opacity-80"
+              style={{
+                minHeight: "48px",
+                backgroundColor: "var(--bg-raised)",
+                border: "1px solid var(--border-hairline)",
+                color: "var(--text-main)",
+              }}
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleSave}
               disabled={saving || anyInvalid || rows.length === 0}
-              className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition flex items-center justify-center gap-2"
+              className="flex-1 rounded-full text-[15px] font-bold disabled:opacity-40 disabled:cursor-not-allowed transition-opacity active:opacity-85 flex items-center justify-center gap-2"
+              style={{
+                minHeight: "48px",
+                backgroundColor: "var(--accent-lime)",
+                color: "var(--text-on-lime)",
+              }}
             >
-              {saving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Saving…
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  Save All
-                </>
-              )}
+              {!saving && <Save size={16} strokeWidth={1.75} />}
+              <span>{saving ? "Saving…" : "Save all"}</span>
             </button>
           </div>
         </div>
@@ -262,4 +378,3 @@ export function QuickCalibrationDrawer({ isOpen, onClose }: QuickCalibrationDraw
     </div>
   );
 }
-

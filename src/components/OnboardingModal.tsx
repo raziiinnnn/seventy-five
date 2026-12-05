@@ -8,7 +8,6 @@
 import { useState, useEffect } from "react";
 import {
   X,
-  User,
   Camera,
   Share2,
   CheckCircle2,
@@ -69,18 +68,42 @@ export function OnboardingModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-md max-h-[90dvh] flex flex-col bg-gray-900 sm:rounded-2xl rounded-t-2xl border border-gray-800 overflow-hidden shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ backgroundColor: "var(--bg-backdrop)" }}
+    >
+      <div
+        className="w-full sm:max-w-[460px] max-h-[90dvh] flex flex-col overflow-hidden"
+        style={{
+          backgroundColor: "var(--bg-card)",
+          border: "1px solid var(--border-hairline)",
+          borderRadius: "var(--radius-tile)",
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-indigo-600/20 text-indigo-400 flex items-center justify-center">
-              <GraduationCap className="w-4 h-4" />
+        <div
+          className="flex items-center justify-between px-5 py-4 shrink-0"
+          style={{ borderBottom: "1px solid var(--divider-inset)" }}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: "var(--accent-lime)",
+                color: "var(--text-on-lime)",
+              }}
+            >
+              <GraduationCap size={18} strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="font-semibold text-sm text-white">Student Profile</h2>
-              <p className="text-[11px] text-gray-400">
-                Stored offline in your browser&apos;s IndexedDB
+              <h2
+                className="font-bold tracking-tight"
+                style={{ fontSize: "var(--text-heading)", color: "var(--text-main)" }}
+              >
+                Student profile
+              </h2>
+              <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                Stored offline on this device
               </p>
             </div>
           </div>
@@ -88,50 +111,86 @@ export function OnboardingModal({
             type="button"
             onClick={onClose}
             aria-label="Close profile modal"
-            className="p-1.5 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
+            className="flex items-center justify-center rounded-full shrink-0 transition-opacity active:opacity-80"
+            style={{
+              width: "44px",
+              height: "44px",
+              backgroundColor: "var(--bg-raised)",
+              color: "var(--text-main)",
+            }}
           >
-            <X className="w-4 h-4" />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          <form onSubmit={handleSave} className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-medium text-gray-400 mb-1">
-                Your Name (Optional)
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+          <form onSubmit={handleSave} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label
+                className="block text-[13px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Your name (optional)
               </label>
               <input
                 type="text"
                 placeholder="e.g. Alex"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full bg-gray-950 border border-gray-700 text-xs text-white rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full rounded-2xl px-3.5 font-medium focus:outline-none"
+                style={{
+                  minHeight: "44px",
+                  fontSize: "var(--text-row)",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-medium text-gray-400 mb-1">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <label
+                  className="block text-[13px] font-medium"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   Branch
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. CSE-AI, ECE, ME"
+                  placeholder="e.g. CSE-AI, ECE"
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
-                  className="w-full bg-gray-950 border border-gray-700 text-xs text-white rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full rounded-2xl px-3.5 font-medium focus:outline-none"
+                  style={{
+                    minHeight: "44px",
+                    fontSize: "var(--text-row)",
+                    backgroundColor: "var(--bg-raised)",
+                    border: "1px solid var(--border-hairline)",
+                    color: "var(--text-main)",
+                  }}
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-gray-400 mb-1">
+              <div className="space-y-1.5">
+                <label
+                  className="block text-[13px] font-medium"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   Semester (1–8)
                 </label>
                 <select
                   value={semester}
                   onChange={(e) => setSemester(Number(e.target.value))}
-                  className="w-full bg-gray-950 border border-gray-700 text-xs text-white rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full rounded-2xl px-3.5 font-medium focus:outline-none"
+                  style={{
+                    minHeight: "44px",
+                    fontSize: "var(--text-row)",
+                    backgroundColor: "var(--bg-raised)",
+                    border: "1px solid var(--border-hairline)",
+                    color: "var(--text-main)",
+                  }}
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
                     <option key={sem} value={sem}>
@@ -142,8 +201,11 @@ export function OnboardingModal({
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-medium text-gray-400 mb-1">
+            <div className="space-y-1.5">
+              <label
+                className="block text-[13px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
                 Department
               </label>
               <input
@@ -151,33 +213,51 @@ export function OnboardingModal({
                 placeholder="e.g. Computer Science & Engineering"
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
-                className="w-full bg-gray-950 border border-gray-700 text-xs text-white rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full rounded-2xl px-3.5 font-medium focus:outline-none"
+                style={{
+                  minHeight: "44px",
+                  fontSize: "var(--text-row)",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
               />
             </div>
 
             <button
               type="submit"
               disabled={saving}
-              className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5"
+              className="w-full rounded-full text-[15px] font-bold disabled:opacity-40 transition-opacity active:opacity-85 flex items-center justify-center gap-2"
+              style={{
+                minHeight: "48px",
+                backgroundColor: "var(--accent-lime)",
+                color: "var(--text-on-lime)",
+              }}
             >
               {saved ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                  Saved Profile!
+                  <CheckCircle2 size={17} strokeWidth={1.75} />
+                  <span>Saved profile</span>
                 </>
               ) : (
                 <>
-                  <Save className="w-3.5 h-3.5" />
-                  {saving ? "Saving…" : "Save Profile"}
+                  {!saving && <Save size={16} strokeWidth={1.75} />}
+                  <span>{saving ? "Saving…" : "Save profile"}</span>
                 </>
               )}
             </button>
           </form>
 
           {/* Quick-start actions */}
-          <div className="pt-2 border-t border-gray-800 space-y-2">
-            <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
-              Quick Setup Options
+          <div
+            className="pt-4 space-y-2.5"
+            style={{ borderTop: "1px solid var(--divider-inset)" }}
+          >
+            <p
+              className="text-[13px] font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              Quick setup options
             </p>
 
             <button
@@ -186,15 +266,32 @@ export function OnboardingModal({
                 onClose();
                 onOpenSyncModal?.();
               }}
-              className="w-full flex items-center gap-3 p-3 rounded-xl bg-gray-800/80 hover:bg-gray-800 border border-gray-700 text-left transition"
+              className="w-full flex items-center gap-3 p-3.5 text-left transition-opacity active:opacity-80"
+              style={{
+                borderRadius: "var(--radius-tile)",
+                backgroundColor: "var(--bg-raised)",
+                border: "1px solid var(--border-hairline)",
+              }}
             >
-              <div className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
-                <Camera className="w-4 h-4" />
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
+              >
+                <Camera size={18} strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-white">Scan ETLAB Screenshots</p>
-                <p className="text-[11px] text-gray-400">
-                  Auto-extract your courses and attendance with in-browser OCR
+                <p
+                  className="font-medium"
+                  style={{ fontSize: "var(--text-row)", color: "var(--text-main)" }}
+                >
+                  Scan ETLAB screenshots
+                </p>
+                <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                  Auto-extract courses and attendance via in-browser OCR
                 </p>
               </div>
             </button>
@@ -205,15 +302,32 @@ export function OnboardingModal({
                 onClose();
                 onSwitchToSettings?.();
               }}
-              className="w-full flex items-center gap-3 p-3 rounded-xl bg-gray-800/80 hover:bg-gray-800 border border-gray-700 text-left transition"
+              className="w-full flex items-center gap-3 p-3.5 text-left transition-opacity active:opacity-80"
+              style={{
+                borderRadius: "var(--radius-tile)",
+                backgroundColor: "var(--bg-raised)",
+                border: "1px solid var(--border-hairline)",
+              }}
             >
-              <div className="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center shrink-0">
-                <Share2 className="w-4 h-4" />
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
+              >
+                <Share2 size={18} strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-white">Paste Classmate&apos;s Template</p>
-                <p className="text-[11px] text-gray-400">
-                  Import subjects and timetable instantly without personal numbers
+                <p
+                  className="font-medium"
+                  style={{ fontSize: "var(--text-row)", color: "var(--text-main)" }}
+                >
+                  Paste classmate template
+                </p>
+                <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                  Import subjects and timetable without personal numbers
                 </p>
               </div>
             </button>
@@ -221,13 +335,25 @@ export function OnboardingModal({
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-4 py-3 border-t border-gray-800 bg-gray-900/50">
+        <div
+          className="shrink-0 px-5 pt-3"
+          style={{
+            borderTop: "1px solid var(--divider-inset)",
+            paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-semibold transition"
+            className="w-full rounded-full text-[15px] font-semibold transition-opacity active:opacity-80"
+            style={{
+              minHeight: "48px",
+              backgroundColor: "var(--bg-raised)",
+              border: "1px solid var(--border-hairline)",
+              color: "var(--text-main)",
+            }}
           >
-            Continue with Current Data
+            Continue with current data
           </button>
         </div>
       </div>

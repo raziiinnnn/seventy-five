@@ -18,7 +18,6 @@ import {
   ChevronLeft,
   ChevronDown,
   ChevronRight,
-  Loader2,
   Plus,
   Copy,
   Check,
@@ -105,56 +104,127 @@ function ChecksumBanner({
       {/* Checksum */}
       {checksum ? (
         checksum.valid ? (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-green-900/40 text-green-300 text-sm">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            Checksum verified — all card totals match ETLAB header
+          <div
+            className="flex items-center gap-2 px-3.5 py-2.5 text-[13px] font-medium"
+            style={{
+              borderRadius: "16px",
+              backgroundColor: "var(--lime-present-tint)",
+              border: "1px solid var(--border-hairline)",
+              color: "var(--lime-present-text)",
+            }}
+          >
+            <CheckCircle2 size={16} strokeWidth={1.75} className="shrink-0" />
+            <span>Checksum verified — all card totals match ETLAB header</span>
           </div>
         ) : (
-          <div className="space-y-1">
-            {checksum.headerMismatch && (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-900/40 text-amber-300 text-sm">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                {checksum.headerMismatch.missingTotal !== 0 ||
-                checksum.headerMismatch.missingAttended !== 0 ? (
-                  <span>
-                    Header delta: {checksum.headerMismatch.missingAttended >= 0 ? "+" : ""}
+          <div className="space-y-2">
+            {checksum.headerMismatch &&
+              (checksum.headerMismatch.missingTotal !== 0 ||
+                checksum.headerMismatch.missingAttended !== 0) && (
+                <div
+                  className="flex items-start gap-2 px-3.5 py-2.5 text-[13px]"
+                  style={{
+                    borderRadius: "16px",
+                    backgroundColor: "var(--bg-raised)",
+                    border: "1px solid var(--border-hairline)",
+                    color: "var(--color-warning)",
+                  }}
+                >
+                  <AlertTriangle
+                    size={16}
+                    strokeWidth={1.75}
+                    className="shrink-0 mt-0.5"
+                  />
+                  <span className="tabular-nums">
+                    Header delta:{" "}
+                    {checksum.headerMismatch.missingAttended >= 0 ? "+" : ""}
                     {checksum.headerMismatch.missingAttended} attended /{" "}
                     {checksum.headerMismatch.missingTotal >= 0 ? "+" : ""}
-                    {checksum.headerMismatch.missingTotal} total hrs — possible cut-off card
+                    {checksum.headerMismatch.missingTotal} total hrs — possible cut-off
+                    card
                   </span>
-                ) : null}
-              </div>
-            )}
+                </div>
+              )}
             {checksum.cardErrors.length > 0 && (
-              <div className="px-3 py-1.5 rounded-lg bg-red-900/30 text-red-300 text-xs space-y-0.5">
+              <div
+                className="px-3.5 py-2.5 text-[13px] space-y-1"
+                style={{
+                  borderRadius: "16px",
+                  backgroundColor: "var(--color-danger-surface)",
+                  border: "1px solid var(--color-danger-border)",
+                  color: "var(--color-danger)",
+                }}
+              >
                 {checksum.cardErrors.map((e, i) => (
-                  <p key={i}>
-                    ✕ {e.subjectId || "Card"}: {e.detail}
-                  </p>
+                  <div key={i} className="flex items-start gap-2">
+                    <AlertTriangle
+                      size={15}
+                      strokeWidth={1.75}
+                      className="shrink-0 mt-0.5"
+                    />
+                    <span>
+                      {e.subjectId || "Card"}: {e.detail}
+                    </span>
+                  </div>
                 ))}
               </div>
             )}
           </div>
         )
       ) : (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-800 text-gray-400 text-sm">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          No overall header set — enter ETLAB totals below to verify checksum
+        <div
+          className="flex items-start gap-2 px-3.5 py-2.5 text-[13px]"
+          style={{
+            borderRadius: "16px",
+            backgroundColor: "var(--bg-raised)",
+            border: "1px solid var(--border-hairline)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
+          <span>
+            No overall header set — enter ETLAB totals below to verify checksum
+          </span>
         </div>
       )}
 
       {/* Duplicates */}
       {duplicatesRemoved > 0 && (
-        <div className="px-3 py-1.5 rounded-lg bg-blue-900/30 text-blue-300 text-xs">
-          Duplicates removed: {duplicatesRemoved} (overlapping screenshot cards merged)
+        <div
+          className="px-3.5 py-2 text-[13px]"
+          style={{
+            borderRadius: "16px",
+            backgroundColor: "var(--bg-raised)",
+            border: "1px solid var(--border-hairline)",
+            color: "var(--text-main)",
+          }}
+        >
+          Duplicates removed: {duplicatesRemoved} (overlapping screenshot cards
+          merged)
         </div>
       )}
 
       {/* Warnings */}
       {warnings.length > 0 && (
-        <div className="px-3 py-1.5 rounded-lg bg-gray-800 text-gray-400 text-xs space-y-0.5">
+        <div
+          className="px-3.5 py-2.5 text-[13px] space-y-1"
+          style={{
+            borderRadius: "16px",
+            backgroundColor: "var(--bg-raised)",
+            border: "1px solid var(--border-hairline)",
+            color: "var(--text-secondary)",
+          }}
+        >
           {warnings.map((w, i) => (
-            <p key={i}>⚠ {w}</p>
+            <div key={i} className="flex items-start gap-2">
+              <AlertTriangle
+                size={15}
+                strokeWidth={1.75}
+                className="shrink-0 mt-0.5"
+                style={{ color: "var(--color-warning)" }}
+              />
+              <span>{w}</span>
+            </div>
           ))}
         </div>
       )}
@@ -403,32 +473,64 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
   // Render
   // ---------------------------------------------------------------------------
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-gray-900 sm:rounded-2xl rounded-t-2xl overflow-hidden shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ backgroundColor: "var(--bg-backdrop)" }}
+    >
+      <div
+        className="w-full sm:max-w-[540px] max-h-[90dvh] flex flex-col overflow-hidden"
+        style={{
+          backgroundColor: "var(--bg-card)",
+          border: "1px solid var(--border-hairline)",
+          borderRadius: "var(--radius-tile)",
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800 shrink-0">
-          <div className="flex items-center gap-2">
+        <div
+          className="flex items-center justify-between px-5 py-4 shrink-0"
+          style={{ borderBottom: "1px solid var(--divider-inset)" }}
+        >
+          <div className="flex items-center gap-2.5">
             {stage === 3 && (
               <button
+                type="button"
                 onClick={() => setStage(1)}
-                className="p-1 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
+                aria-label="Back to screenshot selection"
+                className="flex items-center justify-center rounded-full shrink-0 transition-opacity active:opacity-80"
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  backgroundColor: "var(--bg-raised)",
+                  color: "var(--text-main)",
+                }}
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft size={18} strokeWidth={1.75} />
               </button>
             )}
-            <h2 className="font-semibold text-sm text-white">
+            <h2
+              className="font-bold tracking-tight"
+              style={{ fontSize: "var(--text-heading)", color: "var(--text-main)" }}
+            >
               {stage === 1
                 ? "Sync ETLAB"
                 : stage === 2
                 ? "Scanning…"
-                : "Review & Confirm"}
+                : "Review & confirm"}
             </h2>
           </div>
           <button
+            type="button"
             onClick={handleClose}
-            className="p-1 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition"
+            aria-label="Close ETLAB sync"
+            className="flex items-center justify-center rounded-full shrink-0 transition-opacity active:opacity-80"
+            style={{
+              width: "44px",
+              height: "44px",
+              backgroundColor: "var(--bg-raised)",
+              color: "var(--text-main)",
+            }}
           >
-            <X className="w-4 h-4" />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
@@ -438,10 +540,10 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
               STAGE 1 — Select screenshots
           ---------------------------------------------------------------- */}
           {stage === 1 && (
-            <div className="p-4 space-y-4">
-              <p className="text-xs text-gray-400">
-                Take 1–4 screenshots of ETLAB's{" "}
-                <strong className="text-gray-200">By Course</strong> page
+            <div className="p-5 space-y-4">
+              <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                Take 1–4 screenshots of ETLAB&apos;s{" "}
+                <strong style={{ color: "var(--text-main)" }}>By Course</strong> page
                 (overlapping is fine — duplicates are merged automatically).
               </p>
 
@@ -454,17 +556,27 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-xl p-6 cursor-pointer transition ${
-                  dragging
-                    ? "border-indigo-400 bg-indigo-900/20"
-                    : "border-gray-700 hover:border-gray-500 bg-gray-800/50"
-                }`}
+                className="flex flex-col items-center justify-center gap-2 p-6 cursor-pointer transition-opacity active:opacity-85"
+                style={{
+                  borderRadius: "var(--radius-tile)",
+                  backgroundColor: "var(--bg-raised)",
+                  border: dragging
+                    ? "1.5px dashed var(--accent-lime)"
+                    : "1.5px dashed var(--border-strong)",
+                }}
               >
-                <Upload className="w-8 h-8 text-gray-500" />
-                <p className="text-sm text-gray-400">
+                <Upload
+                  size={28}
+                  strokeWidth={1.75}
+                  style={{ color: "var(--text-secondary)" }}
+                />
+                <p
+                  className="font-medium text-center"
+                  style={{ fontSize: "var(--text-row)", color: "var(--text-main)" }}
+                >
                   Tap to select or drag screenshots here
                 </p>
-                <p className="text-xs text-gray-600">
+                <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
                   Max 4 images · PNG, JPG, WEBP
                 </p>
                 <input
@@ -479,20 +591,36 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
 
               {/* Selected files list */}
               {files.length > 0 && (
-                <ul className="space-y-1">
+                <ul className="space-y-2">
                   {files.map((f, i) => (
                     <li
                       key={i}
-                      className="flex items-center justify-between bg-gray-800 rounded-lg px-3 py-2 text-sm"
+                      className="flex items-center justify-between px-4 py-2.5 text-[14px]"
+                      style={{
+                        borderRadius: "16px",
+                        backgroundColor: "var(--bg-raised)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
                     >
-                      <span className="text-gray-200 truncate max-w-[80%]">
+                      <span
+                        className="truncate max-w-[82%] font-medium"
+                        style={{ color: "var(--text-main)" }}
+                      >
                         {f.name}
                       </span>
                       <button
+                        type="button"
                         onClick={() => removeFile(i)}
-                        className="text-gray-500 hover:text-red-400 transition shrink-0"
+                        aria-label={`Remove ${f.name}`}
+                        className="flex items-center justify-center rounded-full shrink-0 transition-opacity active:opacity-80"
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          backgroundColor: "var(--bg-card)",
+                          color: "var(--text-secondary)",
+                        }}
                       >
-                        <X className="w-4 h-4" />
+                        <X size={16} strokeWidth={1.75} />
                       </button>
                     </li>
                   ))}
@@ -501,47 +629,119 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
 
               {/* Error from last scan */}
               {ocrError && (
-                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-900/40 text-red-300 text-sm">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  {ocrError}
+                <div
+                  className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px]"
+                  style={{
+                    backgroundColor: "var(--color-danger-surface)",
+                    border: "1px solid var(--color-danger-border)",
+                    color: "var(--color-danger)",
+                  }}
+                >
+                  <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0" />
+                  <span>{ocrError}</span>
                 </div>
               )}
 
               {/* Instant test button */}
               <button
+                type="button"
                 onClick={handleInstantTest}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition"
+                className="w-full flex items-center justify-center gap-2 rounded-full text-[14px] font-semibold transition-opacity active:opacity-80"
+                style={{
+                  minHeight: "44px",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
               >
-                <Zap className="w-4 h-4 text-yellow-400" />
-                Load Sample S5 Data (Instant Test)
+                <Zap
+                  size={16}
+                  strokeWidth={1.75}
+                  style={{ color: "var(--color-warning)" }}
+                />
+                <span>Load sample S5 data (instant test)</span>
               </button>
             </div>
           )}
 
           {/* ----------------------------------------------------------------
-              STAGE 2 — Progress
+              STAGE 2 — Static skeleton + progress bar (no spinner)
           ---------------------------------------------------------------- */}
           {stage === 2 && (
-            <div className="p-6 flex flex-col items-center gap-4">
-              <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
-              <p className="text-sm text-gray-300">
-                {ocrProgress?.status ?? "Initializing Tesseract…"}
-              </p>
+            <div className="p-5 space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[13px]">
+                  <span
+                    className="font-medium"
+                    style={{ color: "var(--text-main)" }}
+                  >
+                    {ocrProgress?.status ?? "Initializing OCR engine…"}
+                  </span>
+                  <span
+                    className="tabular-nums font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {((ocrProgress?.progress ?? 0) * 100).toFixed(0)}%
+                  </span>
+                </div>
 
-              {/* Progress bar */}
-              <div className="w-full bg-gray-800 rounded-full h-2 overflow-hidden">
+                {/* Progress bar */}
                 <div
-                  className="h-full bg-indigo-500 transition-all duration-300"
-                  style={{
-                    width: `${((ocrProgress?.progress ?? 0) * 100).toFixed(0)}%`,
-                  }}
-                />
+                  className="w-full rounded-full h-2 overflow-hidden"
+                  style={{ backgroundColor: "var(--bg-track)" }}
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${((ocrProgress?.progress ?? 0) * 100).toFixed(0)}%`,
+                      backgroundColor: "var(--accent-lime)",
+                    }}
+                  />
+                </div>
+
+                <p
+                  className="text-[13px] tabular-nums"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Screenshot {ocrProgress?.imageIndex ?? 1} of{" "}
+                  {ocrProgress?.totalImages ?? files.length}
+                </p>
               </div>
 
-              <p className="text-xs text-gray-500">
-                Screenshot {ocrProgress?.imageIndex ?? 1} of{" "}
-                {ocrProgress?.totalImages ?? files.length}
-              </p>
+              {/* Neutral static skeleton placeholders */}
+              <div className="space-y-3" aria-hidden="true">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="p-4 space-y-3"
+                    style={{
+                      borderRadius: "var(--radius-tile)",
+                      backgroundColor: "var(--bg-raised)",
+                      border: "1px solid var(--border-hairline)",
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div
+                        className="h-4 w-2/3 rounded-full"
+                        style={{ backgroundColor: "var(--bg-track)" }}
+                      />
+                      <div
+                        className="h-4 w-14 rounded-full"
+                        style={{ backgroundColor: "var(--bg-track)" }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[0, 1, 2, 3].map((col) => (
+                        <div
+                          key={col}
+                          className="h-11 rounded-2xl"
+                          style={{ backgroundColor: "var(--bg-track)" }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -549,7 +749,7 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
               STAGE 3 — Editable confirmation table
           ---------------------------------------------------------------- */}
           {stage === 3 && ocrResult && (
-            <div className="p-4 space-y-4">
+            <div className="p-5 space-y-4">
               {/* Live Checksum banner */}
               <ChecksumBanner
                 checksum={liveChecksum}
@@ -558,16 +758,26 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
               />
 
               {/* Inline Editable Overall Header */}
-              <div className="bg-gray-800/80 border border-gray-800 rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="p-4 flex flex-wrap items-center justify-between gap-3"
+                style={{
+                  borderRadius: "var(--radius-tile)",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                }}
+              >
                 <div>
-                  <p className="text-xs font-semibold text-gray-200">
-                    ETLAB Overall Header
+                  <p
+                    className="font-medium"
+                    style={{ fontSize: "var(--text-row)", color: "var(--text-main)" }}
+                  >
+                    ETLAB overall header
                   </p>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
                     Used as checksum against subject totals
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 text-sm">
+                <div className="flex items-center gap-2">
                   <input
                     type="number"
                     min={0}
@@ -579,9 +789,16 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                         attended: Math.max(0, parseInt(e.target.value, 10) || 0),
                       }))
                     }
-                    className="w-16 text-center bg-gray-700 text-white rounded-lg px-1.5 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-20 text-center font-semibold tabular-nums rounded-2xl px-2 focus:outline-none"
+                    style={{
+                      minHeight: "44px",
+                      fontSize: "var(--text-key)",
+                      backgroundColor: "var(--bg-card)",
+                      border: "1px solid var(--border-hairline)",
+                      color: "var(--text-main)",
+                    }}
                   />
-                  <span className="text-gray-500">/</span>
+                  <span style={{ color: "var(--text-secondary)" }}>/</span>
                   <input
                     type="number"
                     min={0}
@@ -593,18 +810,40 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                         total: Math.max(0, parseInt(e.target.value, 10) || 0),
                       }))
                     }
-                    className="w-16 text-center bg-gray-700 text-white rounded-lg px-1.5 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-20 text-center font-semibold tabular-nums rounded-2xl px-2 focus:outline-none"
+                    style={{
+                      minHeight: "44px",
+                      fontSize: "var(--text-key)",
+                      backgroundColor: "var(--bg-card)",
+                      border: "1px solid var(--border-hairline)",
+                      color: "var(--text-main)",
+                    }}
                   />
-                  <span className="text-xs text-gray-400">hrs</span>
+                  <span
+                    className="text-[13px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    hrs
+                  </span>
                 </div>
               </div>
 
               {/* Per-card rows */}
               <div className="space-y-3">
                 {visibleCards.length === 0 && (
-                  <div className="text-center py-6 bg-gray-800/40 rounded-xl border border-dashed border-gray-700 text-xs text-gray-400">
-                    No subject cards extracted. Click{" "}
-                    <strong className="text-gray-200">+ Add Card Manually</strong>{" "}
+                  <div
+                    className="text-center py-6 px-4 text-[13px]"
+                    style={{
+                      borderRadius: "var(--radius-tile)",
+                      backgroundColor: "var(--bg-raised)",
+                      border: "1px dashed var(--border-strong)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    No subject cards extracted. Tap{" "}
+                    <strong style={{ color: "var(--text-main)" }}>
+                      Add card manually
+                    </strong>{" "}
                     below or inspect the raw OCR text.
                   </div>
                 )}
@@ -617,83 +856,132 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                   return (
                     <div
                       key={card._uid}
-                      className="bg-gray-800 rounded-xl p-3 relative"
+                      className="p-4 relative space-y-3"
+                      style={{
+                        borderRadius: "var(--radius-tile)",
+                        backgroundColor: "var(--bg-raised)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
                     >
                       {/* Delete button */}
                       <button
+                        type="button"
                         onClick={() => deleteCard(card._uid)}
                         aria-label={`Remove ${card.code || "card"}`}
-                        className="absolute top-2 right-2 text-gray-600 hover:text-red-400 transition"
+                        className="absolute top-3 right-3 flex items-center justify-center rounded-full transition-opacity active:opacity-80"
+                        style={{
+                          width: "36px",
+                          height: "36px",
+                          backgroundColor: "var(--bg-card)",
+                          color: "var(--text-secondary)",
+                        }}
                       >
-                        <X className="w-4 h-4" />
+                        <X size={16} strokeWidth={1.75} />
                       </button>
 
                       {/* Header row */}
-                      <div className="flex items-start gap-2 mb-2 pr-6">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <input
-                              type="text"
-                              placeholder="CODE (e.g. PCCST501)"
-                              value={card.code}
-                              onChange={(e) =>
-                                updateCard(card._uid, "code", e.target.value)
-                              }
-                              className={`w-28 font-mono text-xs font-semibold uppercase bg-gray-700/70 text-indigo-300 rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
-                                !card.code.trim() ? "ring-1 ring-amber-500/70" : ""
-                              }`}
-                            />
-                            <input
-                              type="text"
-                              placeholder="Slot"
-                              maxLength={2}
-                              value={card.slotLetter}
-                              onChange={(e) =>
-                                updateCard(
-                                  card._uid,
-                                  "slotLetter",
-                                  e.target.value
-                                )
-                              }
-                              className="w-10 text-center text-xs uppercase bg-gray-700/50 text-gray-300 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                            />
-                            <select
-                              value={card.kind}
-                              onChange={(e) =>
-                                updateCard(
-                                  card._uid,
-                                  "kind",
-                                  e.target.value as "theory" | "lab"
-                                )
-                              }
-                              className="text-xs capitalize text-gray-300 bg-gray-700 px-1.5 py-0.5 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                            >
-                              <option value="theory">Theory</option>
-                              <option value="lab">Lab</option>
-                            </select>
-                            {isNew && (
-                              <span className="text-xs text-green-400 bg-green-900/40 px-1.5 py-0.5 rounded">
-                                New Subject
-                              </span>
-                            )}
-                            {mismatch && (
-                              <span className="text-xs text-amber-400 bg-amber-900/40 px-1.5 py-0.5 rounded">
-                                Mismatch: logged {mismatch.expectedMissed}h
-                                missed vs ETLAB {mismatch.etlabMissed}h
-                              </span>
-                            )}
-                          </div>
-                          {/* Editable name */}
+                      <div className="pr-11 space-y-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <input
                             type="text"
-                            placeholder="Subject name"
-                            value={card.name}
+                            placeholder="CODE"
+                            value={card.code}
                             onChange={(e) =>
-                              updateCard(card._uid, "name", e.target.value)
+                              updateCard(card._uid, "code", e.target.value)
                             }
-                            className="mt-1.5 w-full bg-transparent text-sm text-gray-200 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 rounded px-1 -ml-1"
+                            className="w-28 text-[13px] font-semibold uppercase rounded-xl px-2.5 focus:outline-none"
+                            style={{
+                              minHeight: "36px",
+                              backgroundColor: "var(--bg-card)",
+                              color: "var(--text-main)",
+                              border: !card.code.trim()
+                                ? "1px solid var(--color-warning)"
+                                : "1px solid var(--border-hairline)",
+                            }}
                           />
+                          <input
+                            type="text"
+                            placeholder="Slot"
+                            maxLength={2}
+                            value={card.slotLetter}
+                            onChange={(e) =>
+                              updateCard(
+                                card._uid,
+                                "slotLetter",
+                                e.target.value
+                              )
+                            }
+                            className="w-12 text-center text-[13px] uppercase rounded-xl px-1.5 focus:outline-none"
+                            style={{
+                              minHeight: "36px",
+                              backgroundColor: "var(--bg-card)",
+                              color: "var(--text-main)",
+                              border: "1px solid var(--border-hairline)",
+                            }}
+                          />
+                          <select
+                            value={card.kind}
+                            onChange={(e) =>
+                              updateCard(
+                                card._uid,
+                                "kind",
+                                e.target.value as "theory" | "lab"
+                              )
+                            }
+                            className="text-[13px] rounded-xl px-2.5 focus:outline-none"
+                            style={{
+                              minHeight: "36px",
+                              backgroundColor: "var(--bg-card)",
+                              color: "var(--text-main)",
+                              border: "1px solid var(--border-hairline)",
+                            }}
+                          >
+                            <option value="theory">Theory</option>
+                            <option value="lab">Lab</option>
+                          </select>
+                          {isNew && (
+                            <span
+                              className="text-[12px] font-medium px-2.5 py-1 rounded-full"
+                              style={{
+                                backgroundColor: "var(--lime-present-tint)",
+                                color: "var(--lime-present-text)",
+                              }}
+                            >
+                              New subject
+                            </span>
+                          )}
+                          {mismatch && (
+                            <span
+                              className="text-[12px] font-medium px-2.5 py-1 rounded-full tabular-nums"
+                              style={{
+                                backgroundColor: "var(--color-danger-surface)",
+                                border: "1px solid var(--color-danger-border)",
+                                color: "var(--color-danger)",
+                              }}
+                            >
+                              Mismatch: logged {mismatch.expectedMissed}h missed vs
+                              ETLAB {mismatch.etlabMissed}h
+                            </span>
+                          )}
                         </div>
+
+                        {/* Editable name */}
+                        <input
+                          type="text"
+                          placeholder="Subject name"
+                          value={card.name}
+                          onChange={(e) =>
+                            updateCard(card._uid, "name", e.target.value)
+                          }
+                          className="w-full rounded-xl px-2.5 font-medium focus:outline-none"
+                          style={{
+                            minHeight: "40px",
+                            fontSize: "var(--text-row)",
+                            backgroundColor: "var(--bg-card)",
+                            border: "1px solid var(--border-hairline)",
+                            color: "var(--text-main)",
+                          }}
+                        />
                       </div>
 
                       {/* Numbers row */}
@@ -704,13 +992,16 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                             { label: "Total", field: "total" as const },
                             { label: "Missed", field: "missed" as const },
                             {
-                              label: "Duty Leave",
+                              label: "Duty lv",
                               field: "dutyLeave" as const,
                             },
                           ] as const
                         ).map(({ label, field }) => (
-                          <div key={field}>
-                            <p className="text-xs text-gray-500 mb-1">
+                          <div key={field} className="space-y-1">
+                            <p
+                              className="text-[13px]"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
                               {label}
                             </p>
                             <input
@@ -727,7 +1018,14 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                                   )
                                 )
                               }
-                              className="w-full text-center bg-gray-700 text-white rounded-lg px-1 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                              className="w-full text-center font-semibold tabular-nums rounded-2xl px-1 focus:outline-none"
+                              style={{
+                                minHeight: "44px",
+                                fontSize: "var(--text-key)",
+                                backgroundColor: "var(--bg-card)",
+                                border: "1px solid var(--border-hairline)",
+                                color: "var(--text-main)",
+                              }}
                             />
                           </div>
                         ))}
@@ -735,7 +1033,10 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
 
                       {/* ETLAB delta info */}
                       {!isNew && preview?.oldAnchor && (
-                        <p className="mt-2 text-xs text-gray-500">
+                        <p
+                          className="text-[13px] tabular-nums"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
                           ETLAB as of ~
                           {preview.reconcileResult?.newAnchor.asOfDate ??
                             preview.oldAnchor.asOfDate}
@@ -744,7 +1045,7 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                             ? "+"
                             : ""}
                           {card.attended - preview.oldAnchor.attended}h attended
-                          /{" "}
+                          {" / "}
                           {card.total - preview.oldAnchor.total >= 0 ? "+" : ""}
                           {card.total - preview.oldAnchor.total}h total
                         </p>
@@ -758,57 +1059,85 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
               <button
                 type="button"
                 onClick={addManualCard}
-                className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed border-gray-700 hover:border-indigo-500 text-gray-300 hover:text-indigo-300 text-sm transition"
+                className="w-full flex items-center justify-center gap-2 rounded-full text-[14px] font-semibold transition-opacity active:opacity-80"
+                style={{
+                  minHeight: "48px",
+                  border: "1px dashed var(--border-strong)",
+                  color: "var(--text-main)",
+                }}
               >
-                <Plus className="w-4 h-4" />
-                Add Card Manually
+                <Plus size={16} strokeWidth={1.75} />
+                <span>Add card manually</span>
               </button>
 
               {/* Collapsible View Raw OCR Text (Debug) */}
-              <div className="border border-gray-800 rounded-xl overflow-hidden">
+              <div
+                className="overflow-hidden"
+                style={{
+                  borderRadius: "var(--radius-tile)",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => setShowRawDebug((v) => !v)}
-                  className="w-full flex items-center justify-between px-3 py-2 bg-gray-800/60 hover:bg-gray-800 text-xs text-gray-400 transition"
+                  className="w-full flex items-center justify-between px-4 py-3 text-[13px] transition-opacity active:opacity-80"
+                  style={{ color: "var(--text-secondary)" }}
                 >
                   <span className="flex items-center gap-1.5 font-medium">
                     {showRawDebug ? (
-                      <ChevronDown className="w-3.5 h-3.5" />
+                      <ChevronDown size={15} strokeWidth={1.75} />
                     ) : (
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      <ChevronRight size={15} strokeWidth={1.75} />
                     )}
-                    View Raw OCR Text (Debug)
+                    <span>View raw OCR text (debug)</span>
                   </span>
-                  <span className="text-[11px] text-gray-500">
+                  <span className="tabular-nums">
                     {rawTexts.length} {rawTexts.length === 1 ? "image" : "images"}
                   </span>
                 </button>
 
                 {showRawDebug && (
-                  <div className="p-3 bg-gray-950/80 space-y-2 border-t border-gray-800">
+                  <div
+                    className="p-4 space-y-2.5"
+                    style={{ borderTop: "1px solid var(--divider-inset)" }}
+                  >
                     <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={handleCopyRawText}
                         disabled={rawTexts.length === 0}
-                        className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 disabled:opacity-40 text-gray-300 transition"
+                        className="flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 rounded-full disabled:opacity-40 transition-opacity active:opacity-80"
+                        style={{
+                          backgroundColor: "var(--bg-card)",
+                          border: "1px solid var(--border-hairline)",
+                          color: "var(--text-main)",
+                        }}
                       >
                         {copiedRaw ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-green-400" />
-                            Copied
+                            <Check
+                              size={14}
+                              strokeWidth={1.75}
+                              style={{ color: "var(--color-success)" }}
+                            />
+                            <span>Copied</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
-                            Copy Raw Text
+                            <Copy size={14} strokeWidth={1.75} />
+                            <span>Copy raw text</span>
                           </>
                         )}
                       </button>
                     </div>
 
                     {rawTexts.length === 0 ? (
-                      <p className="text-xs text-gray-500 italic">
+                      <p
+                        className="text-[13px]"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
                         (No raw OCR text captured)
                       </p>
                     ) : (
@@ -816,11 +1145,22 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
                         {rawTexts.map((txt, i) => (
                           <div key={i}>
                             {rawTexts.length > 1 && (
-                              <p className="text-[11px] text-gray-500 mb-1 font-medium">
+                              <p
+                                className="text-[12px] font-medium mb-1"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
                                 Screenshot {i + 1}
                               </p>
                             )}
-                            <pre className="text-[11px] leading-relaxed font-mono text-gray-300 whitespace-pre-wrap break-words bg-gray-900 p-2 rounded-lg select-all">
+                            <pre
+                              className="text-[12px] leading-relaxed whitespace-pre-wrap break-words p-3 rounded-2xl select-all"
+                              style={{
+                                fontFamily: "inherit",
+                                backgroundColor: "var(--bg-card)",
+                                border: "1px solid var(--border-hairline)",
+                                color: "var(--text-main)",
+                              }}
+                            >
                               {txt}
                             </pre>
                           </div>
@@ -833,9 +1173,16 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
 
               {/* Commit error */}
               {commitError && (
-                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-900/40 text-red-300 text-sm">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  {commitError}
+                <div
+                  className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px]"
+                  style={{
+                    backgroundColor: "var(--color-danger-surface)",
+                    border: "1px solid var(--color-danger-border)",
+                    color: "var(--color-danger)",
+                  }}
+                >
+                  <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0" />
+                  <span>{commitError}</span>
                 </div>
               )}
             </div>
@@ -843,29 +1190,55 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-4 py-3 border-t border-gray-800 flex gap-2">
+        <div
+          className="shrink-0 px-5 pt-3 flex gap-2.5"
+          style={{
+            borderTop: "1px solid var(--divider-inset)",
+            paddingBottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
           {stage === 1 && (
             <>
               <button
+                type="button"
                 onClick={handleClose}
-                className="flex-1 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition"
+                className="flex-1 rounded-full text-[15px] font-semibold transition-opacity active:opacity-80"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleScan}
                 disabled={files.length === 0}
-                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition"
+                className="flex-1 rounded-full text-[15px] font-bold disabled:opacity-40 disabled:cursor-not-allowed transition-opacity active:opacity-85"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--accent-lime)",
+                  color: "var(--text-on-lime)",
+                }}
               >
-                Scan Screenshots
+                Scan screenshots
               </button>
             </>
           )}
 
           {stage === 2 && (
             <button
+              type="button"
               disabled
-              className="flex-1 py-2.5 rounded-xl bg-gray-800 text-gray-500 text-sm cursor-not-allowed"
+              className="flex-1 rounded-full text-[15px] font-semibold cursor-not-allowed"
+              style={{
+                minHeight: "48px",
+                backgroundColor: "var(--bg-raised)",
+                border: "1px solid var(--border-hairline)",
+                color: "var(--text-secondary)",
+              }}
             >
               Scanning…
             </button>
@@ -874,24 +1247,30 @@ export function EtlSyncModal({ isOpen, onClose }: EtlSyncModalProps) {
           {stage === 3 && (
             <>
               <button
+                type="button"
                 onClick={() => setStage(1)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition"
+                className="flex-1 rounded-full text-[15px] font-semibold transition-opacity active:opacity-80"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--bg-raised)",
+                  border: "1px solid var(--border-hairline)",
+                  color: "var(--text-main)",
+                }}
               >
                 Back
               </button>
               <button
+                type="button"
                 onClick={handleCommit}
                 disabled={committing || visibleCards.length === 0 || hasBlankCode}
-                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition flex items-center justify-center gap-2"
+                className="flex-1 rounded-full text-[15px] font-bold disabled:opacity-40 disabled:cursor-not-allowed transition-opacity active:opacity-85"
+                style={{
+                  minHeight: "48px",
+                  backgroundColor: "var(--accent-lime)",
+                  color: "var(--text-on-lime)",
+                }}
               >
-                {committing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Syncing…
-                  </>
-                ) : (
-                  "Confirm & Sync"
-                )}
+                {committing ? "Syncing…" : "Confirm & sync"}
               </button>
             </>
           )}

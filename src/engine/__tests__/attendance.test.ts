@@ -145,14 +145,14 @@ describe("simulateLeave", () => {
     // Start with 44/56 → surplus=4*44-3*56=176-168=8, buffer=floor(8/3)=2 → "careful"
     const subjects = [makeSubject("S1", 44, 56)];
     const sim = simulateLeave(subjects, {});
-    expect(sim.subjects[0].status).toBe("careful");
+    expect(sim.subjects[0]!.status).toBe("careful");
   });
 
   it("0 missed hours returns same as current attendance", () => {
     const subjects = [makeSubject("A", 64, 79)];
     const sim = simulateLeave(subjects, {});
-    expect(sim.subjects[0].attended).toBe(64);
-    expect(sim.subjects[0].total).toBe(79);
+    expect(sim.subjects[0]!.attended).toBe(64);
+    expect(sim.subjects[0]!.total).toBe(79);
     expect(sim.planOk).toBe(true);
   });
 
@@ -176,7 +176,7 @@ describe("projectWithDL", () => {
   it("subject 64/79 + 3 DL hours → projected 67/79", () => {
     const subjects = [makeSubject("S1", 64, 79)];
     const result = projectWithDL(subjects, [{ subjectId: "S1", hours: 3 }]);
-    const p = result.subjects[0];
+    const p = result.subjects[0]!;
     expect(p.projected.attended).toBe(67);
     expect(p.projected.total).toBe(79);
     expect(p.actual.attended).toBe(64);
@@ -334,10 +334,10 @@ describe("bestDaysToSkip", () => {
     //   tightest buffer after Mon = min(bufferA_after, 6)
     // After Tue: B=80/101 isSafe? 4*80=320,3*101=303 → safe, A still buffer 13
     //   tightest buffer after Tue = min(13, bufferB_after)
-    const result = bestDaysToSkip(subjects, [days[0], days[1]], 2);
+    const result = bestDaysToSkip(subjects, [days[0]!, days[1]!], 2);
     // Both lose 1h; check that buffer tiebreaker is applied (order determined by largest buffer)
     expect(result.length).toBe(2);
-    expect(result[0].tightestBufferAfter).toBeGreaterThanOrEqual(result[1].tightestBufferAfter);
+    expect(result[0]!.tightestBufferAfter).toBeGreaterThanOrEqual(result[1]!.tightestBufferAfter);
   });
 });
 
@@ -348,12 +348,12 @@ describe("percentage display (via simulateLeave)", () => {
   it("373/500 displays as 74.6, not 74.7 (no rounding up)", () => {
     const subjects = [makeSubject("S", 373, 500)];
     const sim = simulateLeave(subjects, {});
-    expect(sim.subjects[0].percentage).toBe("74.6");
+    expect(sim.subjects[0]!.percentage).toBe("74.6");
   });
 
   it("42/56 displays as exactly 75.0", () => {
     const subjects = [makeSubject("S", 42, 56)];
     const sim = simulateLeave(subjects, {});
-    expect(sim.subjects[0].percentage).toBe("75.0");
+    expect(sim.subjects[0]!.percentage).toBe("75.0");
   });
 });
