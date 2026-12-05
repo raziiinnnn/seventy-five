@@ -42,6 +42,51 @@ export function formatDateWithWeekday(dateStr: string): string {
   return `${weekday}, ${day} ${month}`;
 }
 
+/** Converts ALL CAPS ETLAB names like "COMPUTER NETWORKS" into clean title case while preserving acronyms. */
+export function formatSubjectDisplayName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  if (trimmed !== trimmed.toUpperCase()) return trimmed;
+
+  const SMALL_WORDS = new Set([
+    "of",
+    "and",
+    "to",
+    "in",
+    "for",
+    "on",
+    "with",
+    "the",
+  ]);
+  const ACRONYMS = new Set([
+    "AI",
+    "ML",
+    "DL",
+    "DBMS",
+    "OS",
+    "CN",
+    "SE",
+    "VLSI",
+    "IOT",
+  ]);
+
+  return trimmed
+    .split(/\s+/)
+    .map((word, idx) => {
+      if (ACRONYMS.has(word)) return word;
+      const lower = word.toLowerCase();
+      if (idx > 0 && SMALL_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
+/** Returns integer thousandths truncated percentage (e.g. 832 for 83.2%). */
+export function truncatedThousandths(attended: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.floor((attended * 1000) / total);
+}
+
 /** Formats attended/total as a truncated 1-decimal percentage string (no rounding up). */
 export function formatPctTruncated(attended: number, total: number): string {
   if (total <= 0) return "0.0";

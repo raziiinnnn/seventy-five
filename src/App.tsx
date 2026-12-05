@@ -79,6 +79,9 @@ export default function App() {
                 todayDate={TODAY}
                 onOpenCatchUp={() => setCatchUpOpen(true)}
                 onOpenSchedule={() => setActiveTab("schedule")}
+                onOpenSyncModal={() => setSyncModalOpen(true)}
+                onOpenQuickEdit={() => setCalibOpen(true)}
+                onOpenSimulator={() => setActiveTab("simulator")}
               />
             )}
             {activeTab === "schedule" && (
