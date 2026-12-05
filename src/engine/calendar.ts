@@ -166,7 +166,8 @@ export function isDefaultWorkingDay(dateStr: string): boolean {
 export function getScheduledPeriodsForDate(
   dateStr: string,
   timetable: Timetable,
-  calendarOverrides: CalendarOverrides
+  calendarOverrides: CalendarOverrides,
+  options?: { includeAlternateSaturdays?: boolean }
 ): ScheduledPeriod[] {
   const { year, month, day } = parseDateStr(dateStr);
   const override = calendarOverrides[dateStr];
@@ -181,9 +182,13 @@ export function getScheduledPeriodsForDate(
     }
   }
 
-  if (!isDefaultWorkingDay(dateStr)) return [];
-
   const dow = getDayOfWeek(year, month, day);
+  if (dow === 0) return [];
+
+  if (!options?.includeAlternateSaturdays && !isDefaultWorkingDay(dateStr)) {
+    return [];
+  }
+
   const key = toWeekdayKey(dow);
   if (key === null) return [];
 

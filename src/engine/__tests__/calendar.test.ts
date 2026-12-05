@@ -150,6 +150,34 @@ describe("getScheduledPeriodsForDate", () => {
     expect(periods[0]?.subjectId).toBe("EXTRA");
     expect(periods[0]?.hours).toBe(2);
   });
+
+  it("includeAlternateSaturdays returns Saturday timetable on 2nd and 4th Saturdays unless explicitly marked holiday", () => {
+    // 2024-11-09 is 2nd Saturday, 2024-11-23 is 4th Saturday, 2024-11-10 is Sunday
+    const sat2 = getScheduledPeriodsForDate("2024-11-09", timetable, noOverrides, {
+      includeAlternateSaturdays: true,
+    });
+    const sat4 = getScheduledPeriodsForDate("2024-11-23", timetable, noOverrides, {
+      includeAlternateSaturdays: true,
+    });
+    const sun = getScheduledPeriodsForDate("2024-11-10", timetable, noOverrides, {
+      includeAlternateSaturdays: true,
+    });
+
+    expect(sat2).toHaveLength(1);
+    expect(sat2[0]?.subjectId).toBe("CS101");
+    expect(sat4).toHaveLength(1);
+    expect(sat4[0]?.subjectId).toBe("CS101");
+    expect(sun).toEqual([]);
+
+    const withHoliday: CalendarOverrides = {
+      "2024-11-09": { kind: "holiday", reason: "Explicit 2nd Sat holiday" },
+    };
+    expect(
+      getScheduledPeriodsForDate("2024-11-09", timetable, withHoliday, {
+        includeAlternateSaturdays: true,
+      })
+    ).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------

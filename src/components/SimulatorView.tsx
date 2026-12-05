@@ -134,7 +134,9 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
       if (!timetable || !overrides) {
         return { totalHours: 0, missedHours: {} as Record<string, number> };
       }
-      const periods = getScheduledPeriodsForDate(dateStr, timetable, overrides);
+      const periods = getScheduledPeriodsForDate(dateStr, timetable, overrides, {
+        includeAlternateSaturdays: true,
+      });
       const missedHours: Record<string, number> = {};
       let totalHours = 0;
 
@@ -169,11 +171,9 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
       const override = overrides[dateStr];
       const { totalHours, missedHours } = getDayScheduleSummary(dateStr);
 
-      const isHoliday =
-        !isSunday &&
-        (override?.kind === "holiday" || (wk === "sat" && totalHours === 0));
+      const isHoliday = !isSunday && override?.kind === "holiday";
       const isPast = dateStr < todayDate;
-      const isWorking = !isSunday && !isHoliday && !isPast && totalHours > 0;
+      const isWorking = !isSunday && !isHoliday && !isPast;
 
       cells.push({
         dateStr,
@@ -492,7 +492,9 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                       disabled={disabled}
                       onClick={() => toggleDate(cell.dateStr)}
                       aria-label={`${cell.dateStr}${
-                        cell.isWorking ? `, ${cell.totalHours}h scheduled` : ""
+                        cell.isWorking && cell.totalHours > 0
+                          ? `, ${cell.totalHours}h scheduled`
+                          : ""
                       }`}
                       aria-pressed={selected}
                       className={`flex flex-col items-center justify-center rounded-xl transition-colors ${
@@ -514,7 +516,7 @@ export function SimulatorView({ todayDate }: SimulatorViewProps) {
                       <span className="text-[14px] font-semibold tabular-nums leading-tight">
                         {cell.dayNum}
                       </span>
-                      {cell.isWorking && (
+                      {cell.isWorking && cell.totalHours > 0 && (
                         <span
                           className="text-[11px] tabular-nums leading-tight"
                           style={{
